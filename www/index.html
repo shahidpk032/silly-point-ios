@@ -1570,6 +1570,10 @@ var AUTH={
     return fbAuth.createUserWithEmailAndPassword(email,pass).then(function(res){
       var u=res.user;
       return u.updateProfile({displayName:name}).then(function(){
+        /* The auth listener may already have created users/{uid} with an empty name; store the chosen name there too. */
+        return fbDb.collection('users').doc(u.uid).set({uid:u.uid,name:name,email:String(u.email||'').slice(0,80),provider:'email',updatedAt:Date.now()},{merge:true}).catch(function(){});
+      }).then(function(){
+        S.people[u.uid]={name:name}; if(S.auth) S.auth.name=name;
         return {uid:u.uid,name:name,email:String(u.email||'').slice(0,80),provider:'email'};
       });
     });
