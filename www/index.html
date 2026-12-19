@@ -2552,10 +2552,12 @@ function galleryHTML(L,m){
 }
 /* ---------- 0.5.1: easier setup, sharing, big moments, sounds, live reactions, gully awards (same UI components) ---------- */
 function soundOn(){ try{ return localStorage.getItem('sillypoint.sound')!=='off'; }catch(e){ return true; } }
-function setSound(on){ try{ localStorage.setItem('sillypoint.sound',on?'on':'off'); }catch(e){} }
+function setSound(on){ try{ localStorage.setItem('sillypoint.sound',on?'on':'off'); }catch(e){} if(!on&&typeof SFX!=='undefined'&&SFX.stop) SFX.stop(); }
 var SFX=(function(){
-  var ctx=null;
-  function ac(){ if(!ctx){ var A=window.AudioContext||window.webkitAudioContext; if(!A) return null; ctx=new A(); } if(ctx.state==='suspended'&&ctx.resume) ctx.resume(); return ctx; }
+  var ctx=null, raw={}, bufs={}, loading={}, activeSrc=[], activeEl=[], unlocked=false;
+  var CLIPS={four:'sfx/four.mp3',six:'sfx/six.mp3',wicket:'sfx/wicket.mp3',duck:'sfx/duck.mp3',milestone:'sfx/milestone.mp3',win:'sfx/win.mp3'};
+  var ALIAS={bat:'four',cheer:'six',stumps:'wicket',fanfare:'win'};
+  function ac(){ if(!ctx){ var A=window.AudioContext||window.webkitAudioContext; if(!A) return null; try{ ctx=new A(); }catch(e){ return null; } } if(ctx.state==='suspended'&&ctx.resume) ctx.resume().catch(function(){}); return ctx; }
   function tone(c,freq,t0,dur,type,vol,to){ var o=c.createOscillator(), g=c.createGain(); o.type=type||'sine'; o.frequency.setValueAtTime(freq,t0);
     if(to) o.frequency.exponentialRampToValueAtTime(to,t0+dur);
     g.gain.setValueAtTime(0.0001,t0); g.gain.exponentialRampToValueAtTime(vol||0.2,t0+0.008); g.gain.exponentialRampToValueAtTime(0.0001,t0+dur);
@@ -2564,33 +2566,106 @@ var SFX=(function(){
     for(var i=0;i<n;i++) d[i]=(Math.random()*2-1)*(1-i/n);
     var s=c.createBufferSource(); s.buffer=b; var g=c.createGain(); g.gain.value=vol||0.25; var f=c.createBiquadFilter(); f.type='highpass'; f.frequency.value=hp||800;
     s.connect(f); f.connect(g); g.connect(c.destination); s.start(t0); }
-  return { play:function(kind){ if(!soundOn()) return; try{ var c=ac(); if(!c) return; var t=c.currentTime+0.01;
+  function decodeOne(name){
+    if(bufs[name]||!raw[name]) return;
+    var c=ac(); if(!c||!c.decodeAudioData) return;
+    try{ var copy=raw[name].slice(0); var p=c.decodeAudioData(copy,function(b){ bufs[name]=b; },function(){}); if(p&&p.catch) p.catch(function(){}); }catch(e){}
+  }
+  function fetchOne(name){
+    if(raw[name]||loading[name]||!CLIPS[name]||typeof fetch!=='function') return;
+    loading[name]=true;
+    fetch(CLIPS[name]).then(function(r){ return r.ok?r.arrayBuffer():null; }).then(function(ab){
+      loading[name]=false; if(!ab) return; raw[name]=ab; if(unlocked||ctx) decodeOne(name);
+    }).catch(function(){ loading[name]=false; });
+  }
+  function preload(){ Object.keys(CLIPS).forEach(function(k){ fetchOne(k); if(raw[k]&&!bufs[k]) decodeOne(k); }); }
+  function unlock(){
+    unlocked=true; var c=ac(); preload();
+    if(c&&c.state==='suspended'&&c.resume) c.resume().catch(function(){});
+  }
+  ['pointerdown','touchstart','click','keydown'].forEach(function(ev){
+    document.addEventListener(ev,function onFirst(){ unlock(); document.removeEventListener(ev,onFirst,true); },true);
+  });
+  setTimeout(function(){ Object.keys(CLIPS).forEach(fetchOne); },350);
+  function stopAll(){
+    activeSrc.forEach(function(s){ try{ s.stop(0); }catch(e){} }); activeSrc=[];
+    activeEl.forEach(function(a){ try{ a.pause(); a.currentTime=0; }catch(e){} }); activeEl=[];
+  }
+  function playEl(name,vol){
+    try{ var a=new Audio(CLIPS[name]); a.volume=Math.max(0,Math.min(1,vol)); a.preload='auto';
+      activeEl.push(a);
+      var clean=function(){ var i=activeEl.indexOf(a); if(i>=0) activeEl.splice(i,1); };
+      a.addEventListener('ended',clean); a.addEventListener('error',clean);
+      var p=a.play(); if(p&&p.catch) p.catch(clean);
+      return true;
+    }catch(e){ return false; }
+  }
+  function synthFallback(c,kind){
+    var t=c.currentTime+0.01;
     if(kind==='tap'){ noise(c,t,0.05,0.12,1500); tone(c,900,t,0.05,'triangle',0.08,500); }
-    else if(kind==='bat'){ noise(c,t,0.07,0.35,1200); tone(c,420,t,0.09,'triangle',0.25,180); }
-    else if(kind==='cheer'){ noise(c,t,0.9,0.18,500); [523,659,784,1047].forEach(function(f,i){ tone(c,f,t+i*0.09,0.22,'triangle',0.12); }); }
-    else if(kind==='stumps'){ [0,0.06,0.13].forEach(function(d,i){ noise(c,t+d,0.08,0.3,2200); tone(c,1400-i*250,t+d,0.07,'square',0.06,600); }); }
-    else if(kind==='fanfare'){ [392,523,659,784,1047].forEach(function(f,i){ tone(c,f,t+i*0.11,0.28,'sawtooth',0.08); }); noise(c,t+0.3,1.0,0.15,500); }
-  }catch(e){} } };
+    else if(kind==='four'){ noise(c,t,0.07,0.35,1200); tone(c,420,t,0.09,'triangle',0.25,180); }
+    else if(kind==='six'){ noise(c,t,0.9,0.18,500); [523,659,784,1047].forEach(function(f,i){ tone(c,f,t+i*0.09,0.22,'triangle',0.12); }); }
+    else if(kind==='wicket'){ [0,0.06,0.13].forEach(function(d,i){ noise(c,t+d,0.08,0.3,2200); tone(c,1400-i*250,t+d,0.07,'square',0.06,600); }); }
+    else if(kind==='duck'){ tone(c,380,t,0.35,'sine',0.15,210); tone(c,290,t+0.12,0.45,'triangle',0.1,160); }
+    else if(kind==='milestone'||kind==='win'){ [392,523,659,784,1047].forEach(function(f,i){ tone(c,f,t+i*0.11,0.28,'sawtooth',0.08); }); noise(c,t+0.3,1.0,0.15,500); }
+  }
+  var api={
+    clips:CLIPS,
+    lastPlayed:null,
+    loaded:function(){ return Object.keys(bufs); },
+    preload:preload,
+    stop:stopAll,
+    play:function(kind,vol){
+      if(!soundOn()) return;
+      var k=ALIAS[kind]||kind;
+      var v=(typeof vol==='number')?Math.max(0,Math.min(1,vol)):1;
+      api.lastPlayed={kind:k,vol:v,at:Date.now()};
+      try{
+        if(k==='tap'){ var ct=ac(); if(ct) synthFallback(ct,'tap'); return; }
+        if(CLIPS[k]){
+          var c=ac();
+          if(c&&bufs[k]){
+            var src=c.createBufferSource(), g=c.createGain();
+            src.buffer=bufs[k]; g.gain.value=v;
+            src.connect(g); g.connect(c.destination);
+            activeSrc.push(src);
+            src.onended=function(){ var i=activeSrc.indexOf(src); if(i>=0) activeSrc.splice(i,1); };
+            src.start(0);
+            return;
+          }
+          if(!raw[k]) fetchOne(k); else decodeOne(k);
+          if(playEl(k,v)) return;
+          if(c) synthFallback(c,k);
+          return;
+        }
+        var c2=ac(); if(c2) synthFallback(c2,k);
+      }catch(e){}
+    }
+  };
+  return api;
 })();
 
 /* Funny gully-cricket lines for the latest ball. Returns {toast, big, sound}. */
 function momentOf(L,m,st,prev){
   var i=st.length-1, s=st[i], last=s&&s.log[s.log.length-1]; if(!last) return null;
   var res=resultOf(L,m,st), pick=function(a){ return a[Math.floor(Math.random()*a.length)]; };
-  if(res&&i===1&&res.win&&res.win===m.inn[1].bat&&s.balls>=m.overs*6) return {toast:'Last-ball win!',big:{k:'Last ball',t:'Last-ball win!',p:res.text+'. The whole street heard that.'},sound:'fanfare'};
+  if(res&&i===1&&res.win&&res.win===m.inn[1].bat&&s.balls>=m.overs*6) return {toast:'Last-ball win!',big:{k:'Last ball',t:'Last-ball win!',p:res.text+'. The whole street heard that.'},sound:'win'};
+  if(res&&i===1&&res.win) return {toast:res.text+'!',big:{k:'Match won',t:'Match won!',p:res.text+'.'},sound:'win'};
   if(last.how){
-    var ob=s.bat[last.out], golden=ob&&ob.r===0&&ob.b<=1;
-    if(hatTricks(s).indexOf(last.bw)>=0) return {toast:'HAT-TRICK!',big:{k:'Hat-trick',t:'Hat-trick!',p:nameOf(last.bw)+' took three in three. Frame the ball.'},sound:'fanfare'};
-    if(golden) return {toast:'Golden duck! '+nameOf(last.out),big:{k:'Golden duck',t:'Golden duck!',p:nameOf(last.out)+': 0 off 1. Straight back to the shade.'},sound:'stumps'};
-    return {toast:'WICKET! '+nameOf(last.out)+' is out.',big:{k:'Wicket',t:'Wicket!',p:nameOf(last.out)+' is out. Pack your kit!'},sound:'stumps'};
+    var ob=s.bat[last.out], duck=ob&&ob.r===0, golden=duck&&ob.b<=1;
+    if(hatTricks(s).indexOf(last.bw)>=0) return {toast:'HAT-TRICK!',big:{k:'Hat-trick',t:'Hat-trick!',p:nameOf(last.bw)+' took three in three. Frame the ball.'},sound:'milestone'};
+    if(golden) return {toast:'Golden duck! '+nameOf(last.out),big:{k:'Golden duck',t:'Golden duck!',p:nameOf(last.out)+': 0 off 1. Straight back to the shade.'},sound:'duck'};
+    if(duck) return {toast:'Duck! '+nameOf(last.out),big:{k:'Duck',t:'Duck!',p:nameOf(last.out)+': 0 off '+ob.b+'. Walk back to the shade.'},sound:'duck'};
+    return {toast:'WICKET! '+nameOf(last.out)+' is out.',big:{k:'Wicket',t:'Wicket!',p:nameOf(last.out)+' is out. Pack your kit!'},sound:'wicket'};
   }
   var b=s.bat[last.bat], was=prev&&prev.bat[last.bat]?prev.bat[last.bat].r:0;
-  if(b&&b.r>=50&&was<50) return {toast:'FIFTY! '+nameOf(last.bat),big:{k:'Fifty',t:'Fifty!',p:nameOf(last.bat)+' brings up 50 off '+b.b+' balls. Take a bow.'},sound:'cheer'};
+  if(b&&b.r>=100&&was<100) return {toast:'CENTURY! '+nameOf(last.bat),big:{k:'Century',t:'Century!',p:nameOf(last.bat)+' brings up 100 off '+b.b+' balls. Take a bow!'},sound:'milestone'};
+  if(b&&b.r>=50&&was<50) return {toast:'FIFTY! '+nameOf(last.bat),big:{k:'Fifty',t:'Fifty!',p:nameOf(last.bat)+' brings up 50 off '+b.b+' balls. Take a bow.'},sound:'milestone'};
   var overDone=s.overs.length&&(!s.cur.length)&&last.legal;
-  if(overDone){ var ov=s.overs[s.overs.length-1]; if(ov.runs===0&&ov.balls.length>=6&&!ov.part) return {toast:'Maiden over!',big:{k:'Maiden over',t:'Maiden over!',p:nameOf(ov.bw)+' gave away nothing. The batters are still looking for it.'},sound:'cheer'}; }
+  if(overDone){ var ov=s.overs[s.overs.length-1]; if(ov.runs===0&&ov.balls.length>=6&&!ov.part) return {toast:'Maiden over!',big:{k:'Maiden over',t:'Maiden over!',p:nameOf(ov.bw)+' gave away nothing. The batters are still looking for it.'},sound:'four'}; }
   if(last.six){ var ad=adAt(L,'six'); if(ad) ad.views=(ad.views||0)+1;
-    return {toast:'SIX! '+(ad?ad.head:pick(['Into the parking lot!','That ball needs a search party.','Out of the ground, out of the postcode.'])),big:{k:'Six',t:'Six!',p:nameOf(last.bat)+' '+pick(['launched it into the parking lot!','sent it out of the ground.','hit it where only the crows go.'])},sound:'cheer'}; }
-  if(last.four) return {toast:'FOUR! '+pick(['Pure timing!','Beaten the fielder, easy.','Like a rocket along the carpet.']),sound:'bat'};
+    return {toast:'SIX! '+(ad?ad.head:pick(['Into the parking lot!','That ball needs a search party.','Out of the ground, out of the postcode.'])),big:{k:'Six',t:'Six!',p:nameOf(last.bat)+' '+pick(['launched it into the parking lot!','sent it out of the ground.','hit it where only the crows go.'])},sound:'six'}; }
+  if(last.four) return {toast:'FOUR! '+pick(['Pure timing!','Beaten the fielder, easy.','Like a rocket along the carpet.']),sound:'four'};
   return {toast:'',sound:last.total?'tap':null};
 }
 function celebrate(mo){
@@ -2729,9 +2804,9 @@ var ACT={
   trumppick:function(el){ var T=U.trump; if(!T||T.reveal) return; var k=el.getAttribute('data-v'), rd=T.rounds[T.round], a=rd[0][k], b=rd[1][k];
     T.reveal=true; T.result=a>b?'you':b>a?'rival':'tie';
     T.msg=T.result==='you'?'You win the round with '+rd[0].name+'!':T.result==='rival'?'Rival takes the round with '+rd[1].name+'.':'Tied round.';
-    if(T.result==='you'){ T.you++; SFX.play('cheer'); } else if(T.result==='rival') T.rival++; else T.ties++;
+    if(T.result==='you'){ T.you++; SFX.play('four',0.45); } else if(T.result==='rival'){ T.rival++; SFX.play('duck',0.45); } else T.ties++;
     render(true); },
-  trumpnext:function(){ var T=U.trump; if(!T) return; if(T.round+1<T.rounds.length){ T.round++; T.reveal=false; } else { T.done=true; if(T.you>T.rival) SFX.play('cheer'); } render(true); },
+  trumpnext:function(){ var T=U.trump; if(!T) return; if(T.round+1<T.rounds.length){ T.round++; T.reveal=false; } else { T.done=true; if(T.you>T.rival) SFX.play('win',0.85); else if(T.you<T.rival) SFX.play('duck',0.6); } render(true); },
   trumpshare:function(){ var L=league(), T=U.trump; if(!T) return; var best=T.rounds.map(function(r){ return r[0]; }).sort(function(a,b){ return b.r-a.r; })[0];
     openWhatsApp('🃏 *Cricket Cards* · '+L.name+'\n'+(T.you>T.rival?'I won the card battle! 🏆':T.you<T.rival?'The rival won this card battle. Rematch soon!':'Card battle ended in a tie!')+'\nScore: Me '+T.you+' · Rival '+T.rival+(T.ties?' · '+T.ties+' tied':'')+(best?'\n⭐ My top card: '+best.name+' ('+best.r+' runs, '+best.w+' wkts)':'')+'\n\nSilly Point'); },
   signin:function(el){ var p=el.getAttribute('data-v')==='apple'?'apple':'google'; if(U.authBusy) return; U.authErr='';
@@ -2922,7 +2997,7 @@ var ACT={
     m.potm=val('#potm')||null; m.status='final'; m.lock={by:S.me,at:Date.now()}; m.audit.push({at:Date.now(),by:S.me,what:again?'Result locked again':'Result locked'});
     var sysP={id:newId('p'),by:S.me,at:Date.now(),m:m.id,text:'Result locked: '+res.text+'. Let the banter begin.',re:{},reports:[],gone:false,poll:null,sys:true};
     L.posts.push(sysP); CLOUD.saveMatch(L,m); CLOUD.savePost(L,sysP); recordCareer(L,m);
-    U.scoring=false; U.mtab='card'; U.inn=0; render(); U.sheet={t:'lockedshare',m:m.id}; render(true); toast('Result locked'); },
+    U.scoring=false; U.mtab='card'; U.inn=0; render(); U.sheet={t:'lockedshare',m:m.id}; render(true); SFX.play('win'); toast('Result locked'); },
   reopen:function(el){ if(isAdmin()) openSheet({t:'reopen',m:el.getAttribute('data-m')}); },
   reopengo:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')), why=val('#reopen-why'); if(!m||!isAdmin()||m.status!=='final') return; if(!why){ showErr('#reopen-err'); return; }
     m.status='live'; m.audit.push({at:Date.now(),by:S.me,what:'Reopened: '+why.slice(0,80)}); CLOUD.saveMatch(L,m); U.sheet=null; U.match=m.id; U.scoring=true; nav(); toast('Result reopened. Fix it, then lock it again.'); },
