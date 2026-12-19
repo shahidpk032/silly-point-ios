@@ -1,0 +1,89 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+    function leagueDoc(leagueId) {
+      return get(/databases/$(database)/documents/leagues/$(leagueId)).data;
+    }
+    function isLeagueMember(leagueId) {
+      return signedIn() && (request.auth.uid in leagueDoc(leagueId).members);
+    }
+    function isLeagueAdmin(leagueId) {
+      return isLeagueMember(leagueId) && leagueDoc(leagueId).roles[request.auth.uid] == 'admin';
+    }
+    function isMuted(leagueId) {
+      return isLeagueMember(leagueId) && (request.auth.uid in leagueDoc(leagueId).muted);
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow create, update, delete: if isSelf(uid);
+    }
+
+    match /inviteCodes/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn() && request.resource.data.createdBy == request.auth.uid;
+      allow delete: if signedIn() && resource.data.createdBy == request.auth.uid;
+    }
+
+    match /leagues/{leagueId} {
+      allow read: if signedIn() && (request.auth.uid in resource.data.members);
+      allow create: if signedIn()
+        && request.resource.data.owner == request.auth.uid
+        && (request.auth.uid in request.resource.data.members)
+        && request.resource.data.roles[request.auth.uid] == 'admin';
+      allow update: if signedIn() && (
+        // League admin can update anything in the league
+        (request.auth.uid in resource.data.members && resource.data.roles[request.auth.uid] == 'admin')
+        // Non-member joining with a valid invite code: can only add themselves to members/memberNames/people
+        || (!(request.auth.uid in resource.data.members)
+            && (request.auth.uid in request.resource.data.members)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberNames', 'people', 'updatedAt']))
+        // Existing member updating non-admin fields (noRoast, appeals, custom stickers, own display name)
+        || ((request.auth.uid in resource.data.members)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['noRoast', 'appeals', 'stickers', 'memberNames', 'people', 'updatedAt']))
+      );
+      allow delete: if signedIn() && resource.data.owner == request.auth.uid;
+
+      match /matches/{matchId} {
+        allow read: if isLeagueMember(leagueId);
+        allow create, delete: if isLeagueAdmin(leagueId);
+        allow update: if isLeagueAdmin(leagueId)
+          || (isLeagueMember(leagueId)
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['picks', 'fan', 'stick', 'updatedAt']));
+      }
+
+      match /posts/{postId} {
+        allow read: if isLeagueMember(leagueId);
+        allow create: if isLeagueMember(leagueId)
+          && !isMuted(leagueId)
+          && request.resource.data.by == request.auth.uid;
+        allow update: if isLeagueAdmin(leagueId)
+          || (isLeagueMember(leagueId) && resource.data.by == request.auth.uid
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['gone', 'updatedAt']))
+          || (isLeagueMember(leagueId)
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['re', 'poll', 'reports', 'updatedAt']));
+        allow delete: if isLeagueAdmin(leagueId)
+          || (isLeagueMember(leagueId) && resource.data.by == request.auth.uid);
+      }
+
+      match /ads/{adId} {
+        allow read: if isLeagueMember(leagueId);
+        allow create: if isLeagueMember(leagueId)
+          && request.resource.data.by == request.auth.uid
+          && (isLeagueAdmin(leagueId) || request.resource.data.status == 'pending');
+        allow update: if isLeagueAdmin(leagueId)
+          || (isLeagueMember(leagueId)
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views', 'taps', 'updatedAt']));
+        allow delete: if isLeagueAdmin(leagueId)
+          || (isLeagueMember(leagueId) && resource.data.by == request.auth.uid && resource.data.status != 'live');
+      }
+    }
+  }
+}

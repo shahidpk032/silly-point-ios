@@ -9,7 +9,7 @@ on:
         default: ipa
       build_number:
         description: "CFBundleVersion"
-        default: "1"
+        default: "2"
 concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
@@ -33,7 +33,7 @@ jobs:
           node-version: 24
           cache: npm
       - name: Install Capacitor and copy web app into iOS project
-        run: npm ci && npx cap sync ios
+        run: npm ci && npx cap sync ios && node scripts/patch-spm.js
       - name: Secret files (never committed, never logged)
         env:
           ASC_KEY_P8_B64: ${{ secrets.ASC_KEY_P8_B64 }}
