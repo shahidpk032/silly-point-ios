@@ -25,6 +25,17 @@ service cloud.firestore {
       allow create, update, delete: if isSelf(uid);
     }
 
+    match /playerProfiles/{profileId} {
+      allow read: if signedIn();
+      allow create: if signedIn();
+      allow update: if signedIn() && (
+        isSelf(profileId)
+        || resource.data.createdBy == request.auth.uid
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['byMatch', 'titles', 'updatedAt', 'name', 'norm'])
+      );
+      allow delete: if isSelf(profileId);
+    }
+
     match /inviteCodes/{code} {
       allow get: if signedIn();
       allow list: if false;

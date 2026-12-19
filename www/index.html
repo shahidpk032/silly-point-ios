@@ -136,6 +136,7 @@ button.stk{cursor:pointer}
 .stk.capt{font:700 12px/14px var(--font);min-height:32px}
 .stk.capt img{width:36px;height:36px;object-fit:contain}
 .stk.pop{animation:stkpop .3s ease-out}
+.card.pop{animation:bigpop .35s ease-out;border-color:var(--green)}
 @keyframes stkpop{from{transform:scale(1.6) rotate(-10deg)}}
 .balls{display:inline-flex;gap:5px;flex-wrap:wrap;align-items:center}
 .ball{min-width:26px;height:26px;border-radius:13px;display:inline-grid;place-items:center;padding:0 5px;box-sizing:border-box;font:700 12px/15px var(--font);font-variant-numeric:tabular-nums;background:var(--green);color:var(--cream)}
@@ -613,12 +614,12 @@ function decodeInn(str,bat,bowl){
 /* ---------- Everything derived from locked scorecards: results, table, leaderboards, roasts ---------- */
 function teamOf(L,id){ for(var i=0;i<L.teams.length;i++) if(L.teams[i].id===id) return L.teams[i]; return null; }
 function teamOfPlayer(L,pid){ for(var i=0;i<L.teams.length;i++) if(L.teams[i].players.indexOf(pid)>=0) return L.teams[i]; return null; }
-function innCfg(L,m,i,first){ var bat=teamOf(L,m.inn[i].bat); return {overs:m.overs,maxW:Math.max(1,bat.players.length-1),target:i===1?first.runs+1:0}; }
+function innCfg(L,m,i,first){ var bat=teamOf(L,m.inn[i].bat); return {overs:m.overs,maxW:Math.max(1,xiOf(L,m,m.inn[i].bat).length-1),target:i===1?first.runs+1:0}; }
 function innings(L,m){ var out=[]; if(m.inn[0]){ out[0]=replay(m.inn[0],innCfg(L,m,0)); if(m.inn[1]) out[1]=replay(m.inn[1],innCfg(L,m,1,out[0])); } return out; }
 function resultOf(L,m,st){
   if(!st[0]||!st[0].done||!st[1]||!st[1].done) return null;
   var a=teamOf(L,m.inn[0].bat), b=teamOf(L,m.inn[1].bat), n;
-  if(st[1].runs>st[0].runs){ n=Math.max(1,b.players.length-1)-st[1].wk; var left=m.overs*6-st[1].balls;
+  if(st[1].runs>st[0].runs){ n=Math.max(1,xiOf(L,m,b.id).length-1)-st[1].wk; var left=m.overs*6-st[1].balls;
     return {win:b.id,lose:a.id,text:b.name+' won by '+n+' wicket'+(n===1?'':'s'),note:left+' ball'+(left===1?'':'s')+' left',margin:n,by:'wk'}; }
   if(st[1].runs===st[0].runs) return {win:null,text:'Match tied',note:'Scores level',by:'tie',margin:0};
   n=st[0].runs-st[1].runs; return {win:a.id,lose:b.id,text:a.name+' won by '+n+' run'+(n===1?'':'s'),note:'',margin:n,by:'runs'};
@@ -922,11 +923,11 @@ function resultCard(m){
   var L=league(), st=innings(L,m), res=resultOf(L,m,st)||{text:'Result',win:null};
   var sc=[0,1].map(function(i){ var t=teamOf(L,m.inn[i].bat), x=st[i]; return esc(t.short)+' '+x.runs+'/'+x.wk+' ('+ovStr(x.balls)+')'; }).join(' · ');
   return '<div class="rcw"><button class="rc" data-a="open" data-m="'+m.id+'"><span class="rc-main"><span class="rc-t">'+esc(teamOf(L,m.inn[0].bat).name)+' v '+esc(teamOf(L,m.inn[1].bat).name)+'</span><span class="rc-sc">'+sc+'</span><span class="rc-when">'+esc(when(m.at))+'</span></span>'+
-    '<span class="rc-res">'+esc(res.text)+'</span></button>'+strip(L,m,'<button class="btn ban sm" data-a="open" data-m="'+m.id+'" data-t="banter">Chirp</button>')+'</div>';
+    '<span class="rc-res">'+(m.label?esc(m.label)+' · ':'')+esc(res.text)+'</span></button>'+strip(L,m,'<button class="btn ban sm" data-a="open" data-m="'+m.id+'" data-t="banter">Chirp</button>')+'</div>';
 }
 function upCard(m){
   var L=league(), A=teamOf(L,m.a), B=teamOf(L,m.b);
-  return '<article class="card up"><div class="up-h"><button class="up-t" data-a="open" data-m="'+m.id+'">'+esc(A.name)+' v '+esc(B.name)+'</button><span class="rc-when">'+esc(when(m.at))+(m.venue?', '+esc(m.venue):'')+'</span>'+ytBadge(m)+'</div>'+predictBox(L,m)+
+  return '<article class="card up"><div class="up-h"><button class="up-t" data-a="open" data-m="'+m.id+'">'+esc(A.name)+' v '+esc(B.name)+'</button>'+(m.label?'<span class="chip">'+esc(m.label)+'</span>':'')+'<span class="rc-when">'+esc(when(m.at))+(m.venue?', '+esc(m.venue):'')+'</span>'+ytBadge(m)+'</div>'+predictBox(L,m)+
     (isAdmin()?'<div><button class="btn off sm" data-a="toss" data-m="'+m.id+'">Start this match</button></div>':'')+'</article>';
 }
 function emptyLeague(L){
@@ -962,11 +963,13 @@ function homeBtn(L,live,up){
 }
 function vMatches(){
   var L=league(), out=heroHTML('Match day');
-  if(L.teams.length<2) return out+(S.ui.intro?introHTML():'')+emptyLeague(L);
+  if(L.teams.length<2) return out+sponsorStrip(L)+(S.ui.intro?introHTML():'')+emptyLeague(L)+tournamentSetupHTML(L);
   var live=L.matches.filter(function(m){ return m.status==='live'; }), fin=L.matches.filter(function(m){ return m.status==='final'; }).sort(function(a,b){ return b.at-a.at; }),
       up=L.matches.filter(function(m){ return m.status==='upcoming'; }).sort(function(a,b){ return a.at-b.at; });
-  out+='<div>'+homeBtn(L,live,up)+'</div>'+(S.ui.intro?introHTML():'');
+  out+='<div>'+homeBtn(L,live,up)+'</div>'+(S.ui.intro?introHTML():'')+sponsorStrip(L)+tournamentSetupHTML(L);
   if(!L.matches.some(function(m){ return m.status!=='upcoming'; })||(!(S.ui.shared&&S.ui.shared[L.id])&&L.members.length<2)) out+=setupChecklist(L);
+  out+=filterPills(L);
+  live=live.filter(matchPasses); fin=fin.filter(matchPasses); up=up.filter(matchPasses);
   if(live.length) out+='<section class="sect">'+sh('Live now',live[0].venue||L.place)+live.map(liveCard).join('')+'</section>';
   if(fin.length) out+='<section class="sect">'+sh('Recent matches',plural(fin.length,'locked result'))+fin.map(resultCard).join('')+'</section>';
   out+='<section class="sect">'+sh('Coming up',up.length?plural(up.length,'fixture'):'')+(up.length?up.map(upCard).join(''):'<p class="sub">Nothing scheduled.</p>')+
@@ -999,7 +1002,7 @@ function bookBat(L,m,i,s,plain){
   var ex=s.ex, exT=ex.wd+ex.nb+ex.by+ex.lb;
   rows+='<tr><td>Extras</td><td><b>'+exT+'</b></td><td colspan="4" class="ex">(w '+ex.wd+', nb '+ex.nb+', b '+ex.by+', lb '+ex.lb+')</td></tr>';
   rows+='<tr class="tot"><td>Total</td><td>'+s.runs+'/'+s.wk+'</td><td colspan="4" class="ex">'+ovStr(s.balls)+' ov · RR '+(s.balls?(s.runs/s.balls*6).toFixed(2):'0.00')+'</td></tr>';
-  var dnb=bat.players.filter(function(p){ return s.batOrder.indexOf(p)<0; }).map(nameOf);
+  var dnb=xiOf(L,m,bat.id).filter(function(p){ return s.batOrder.indexOf(p)<0; }).map(nameOf);
   var fow=s.fow.map(function(f){ return f.runs+'/'+f.n+' ('+nameOf(f.p)+', '+f.ov+')'; });
   return '<div class="book"><table><thead><tr><th scope="col">'+esc(bat.name)+' batting</th><th scope="col">R</th><th scope="col">B</th><th scope="col">4s</th><th scope="col">6s</th><th scope="col">SR</th></tr></thead><tbody>'+rows+'</tbody></table>'+
     (dnb.length?'<div class="meta"><b>'+(s.done?'Did not bat':'Yet to bat')+':</b> '+esc(dnb.join(', '))+'</div>':'')+
@@ -1142,6 +1145,8 @@ function vMatch(m){
   if(U.scoring&&isAdmin()&&m.status==='live') return vScore(L,m,st,res);
   var nPosts=visiblePosts(L).filter(function(p){ return p.m===m.id&&!p.sys; }).length, ban=adAt(L,'match'), fin=m.status==='final', s=st[st.length-1], play=m.status==='live'&&!res&&!!s&&s.started&&!s.done;
   var out=pbar(fin?'Match result':m.status==='live'?'Live score':'Coming up','data-a="tab" data-v="matches"','All matches');
+  if(m.label) out+='<div class="row"><span class="chip">'+esc(m.label)+'</span></div>';
+  if(isAdmin()&&m.status!=='final') out+='<div class="row"><button class="btn sm" data-a="xisheet" data-m="'+m.id+'">Playing XI'+(m.xi?' ✓':'')+'</button></div>';
   if(fin) out+='<div class="grp"><div class="result"><div class="tro" aria-hidden="true"></div>'+sb(L,m,st,res,{tap:true})+'</div>'+lockLine(L,m)+'</div>'+mvpHTML(L,m,st);
   else out+='<div class="grp"><div>'+sb(L,m,st,res,{tap:true,noover:play})+'</div>'+lockLine(L,m)+'</div>'+(play?creaseHTML(s)+overHTML(s):'');
   if(ban&&m.status!=='upcoming') out+=board(ban,{slim:true});
@@ -1169,15 +1174,15 @@ function vScore(L,m,st,res){
     body='<div class="card"><p><b>Innings over.</b> '+esc(bat.name)+' made '+s.runs+'/'+s.wk+'. '+esc(bowl.name)+' need '+(s.runs+1)+' to win.</p><div class="row"><button class="btn off" data-a="chase" data-m="'+m.id+'">Start the chase</button>'+undo+'</div></div>';
   } else if(s.need==='open'){
     body='<div class="card"><p>'+esc(bat.name)+' to bat'+(i===1?', chasing '+(st[0].runs+1):'')+'. Pick the openers and the first bowler.</p>'+
-      '<div class="f"><label for="op-s">On strike</label><select id="op-s">'+opts(bat.players,0)+'</select></div>'+
-      '<div class="f"><label for="op-ns">Non-striker</label><select id="op-ns">'+opts(bat.players,1)+'</select></div>'+
-      '<div class="f"><label for="op-bw">Opening bowler</label><select id="op-bw">'+opts(bowl.players,bowl.players.length-1)+'</select></div>'+
+      '<div class="f"><label for="op-s">On strike</label><select id="op-s">'+opts(xiOf(L,m,bat.id),0)+'</select></div>'+
+      '<div class="f"><label for="op-ns">Non-striker</label><select id="op-ns">'+opts(xiOf(L,m,bat.id),1)+'</select></div>'+
+      '<div class="f"><label for="op-bw">Opening bowler</label><select id="op-bw">'+opts(xiOf(L,m,bowl.id),xiOf(L,m,bowl.id).length-1)+'</select></div>'+
       '<p class="err" id="op-err" hidden>Pick two different batters.</p><button class="btn off block" data-a="openinn" data-m="'+m.id+'">Start the innings</button>'+
       (i===1?'<div><button class="btn sm" data-a="undo" data-m="'+m.id+'">Back to the first innings</button></div>':'')+'</div>';
   } else if(s.need==='batter'){
-    body=creaseHTML(s)+'<div class="card"><p><b>Wicket.</b> Who is in next?</p><div class="picks">'+bat.players.filter(function(p){ return !s.bat[p]; }).map(function(p){ return '<button data-a="pickbat" data-m="'+m.id+'" data-p="'+p+'">'+esc(nameOf(p))+'</button>'; }).join('')+'</div><div class="row">'+undo+'</div></div>';
+    body=creaseHTML(s)+'<div class="card"><p><b>Wicket.</b> Who is in next?</p><div class="picks">'+xiOf(L,m,bat.id).filter(function(p){ return !s.bat[p]; }).map(function(p){ return '<button data-a="pickbat" data-m="'+m.id+'" data-p="'+p+'">'+esc(nameOf(p))+'</button>'; }).join('')+'</div><div class="row">'+undo+'</div></div>';
   } else if(s.need==='bowler'){
-    var list=bowl.players.map(function(p){ var x=s.bowl[p], why=p===s.lastBw?'bowled the last over':(x&&x.balls>=lim*6)?'has bowled '+plural(lim,'over'):''; return {p:p,x:x,why:why}; });
+    var list=xiOf(L,m,bowl.id).map(function(p){ var x=s.bowl[p], why=p===s.lastBw?'bowled the last over':(x&&x.balls>=lim*6)?'has bowled '+plural(lim,'over'):''; return {p:p,x:x,why:why}; });
     var free=list.some(function(b){ return !b.why; });
     body=creaseHTML(s)+overHTML(s)+'<div class="card"><p><b>Over '+(s.overs.length+1)+'.</b> Who is bowling? Each bowler gets up to '+plural(lim,'over')+'.</p><div class="picks">'+list.map(function(b){ var dis=b.p===s.lastBw||(b.why&&free);
       return '<button data-a="pickbowl" data-m="'+m.id+'" data-p="'+b.p+'"'+(dis?' disabled':'')+'>'+esc(nameOf(b.p))+'<small>'+(b.why||(b.x?ovStr(b.x.balls)+' overs, '+b.x.w+' for '+b.x.r:'yet to bowl'))+'</small></button>'; }).join('')+'</div><div class="row">'+undo+'</div></div>';
@@ -1222,7 +1227,7 @@ function vBanter(){
     '<p class="sub">'+plural(rs.length,'card')+' from '+esc(teamOf(L,last.a).short)+' v '+esc(teamOf(L,last.b).short)+', the latest locked result.</p>'+
     '<div class="scroller" tabindex="0" role="group" aria-label="Roast cards, scroll sideways">'+rs.map(function(r){ return roastCard(last,r); }).join('')+'</div></section>'; }
   var items=[]; posts.forEach(function(p,n){ items.push(postHTML(L,p,true)); if(n%8===1&&Math.floor(n/8)<feed.length) items.push(board(feed[Math.floor(n/8)])); });
-  return out+'<section class="sect">'+sh('The feed',posts.length?plural(posts.length,'post'):'')+(items.length?items.join(''):'<p class="sub">No chirps yet. Start the argument.</p>')+'</section>';
+  return out+'<section class="sect">'+sh('The feed',posts.length?plural(posts.length,'post'):'')+(items.length?items.join(''):'<p class="sub">No chirps yet. Start the argument.</p>')+'</section>'+trumpEntryHTML(L);
 }
 
 /* ---------- Tables ---------- */
@@ -1259,25 +1264,27 @@ function leadersHTML(L){
     '<p class="sub">Worked out from locked scorecards. Nobody typed these.</p></section>';
 }
 function vTable(){
-  var L=league(), out='<div class="sh top"><div><h2>League tables</h2><p class="sub">Only locked results count.</p></div>'+stamp()+'</div><div class="row">'+waBtn('watable','','Share table to WhatsApp')+'</div>'+
+  var L=league(), out0=sponsorStrip(L), out='<div class="sh top"><div><h2>League tables</h2><p class="sub">Only locked results count.</p></div>'+stamp()+'</div><div class="row">'+waBtn('watable','','Share table to WhatsApp')+'</div>'+
     '<div class="seg wide lm" role="group" aria-label="Tables">'+[['points','Points'],['bat','Batting'],['bowl','Bowling'],['loud','Loudest']].map(function(x){
       return '<button data-a="ttab" data-v="'+x[0]+'" aria-pressed="'+(U.ttab===x[0])+'">'+x[1]+'</button>'; }).join('')+'</div>';
+  out=out0+out;
   if(U.ttab==='bat'){
     var bat=playerStats(L).filter(function(p){ return p.b>0; }).sort(function(a,b){ return b.r-a.r||a.b-b.b; }).slice(0,12);
-    return out+tbl(['Most runs','M','R','HS','SR','6s'],bat.map(function(p){ return '<tr><td>'+who(L,p.id)+'</td><td>'+p.m+'</td><td><b>'+p.r+'</b></td><td>'+p.hs+'</td><td>'+(p.r/p.b*100).toFixed(0)+'</td><td>'+p.f6+'</td></tr>'; }),'No locked matches yet.');
+    return out+tbl(['Most runs','M','R','HS','SR','6s'],bat.map(function(p){ return '<tr><td><button class="plain" data-a="prof" data-p="'+p.id+'">'+who(L,p.id)+'</button></td><td>'+p.m+'</td><td><b>'+p.r+'</b></td><td>'+p.hs+'</td><td>'+(p.r/p.b*100).toFixed(0)+'</td><td>'+p.f6+'</td></tr>'; }),'No locked matches yet.');
   }
   if(U.ttab==='bowl'){
     var bowl=playerStats(L).filter(function(p){ return p.balls>0; }).sort(function(a,b){ return b.w-a.w||(a.rc/a.balls)-(b.rc/b.balls); }).slice(0,12);
-    return out+tbl(['Most wickets','M','O','R','W','Econ'],bowl.map(function(p){ return '<tr><td>'+who(L,p.id)+'</td><td>'+p.m+'</td><td>'+ovStr(p.balls)+'</td><td>'+p.rc+'</td><td><b>'+p.w+'</b></td><td>'+(p.rc/(p.balls/6)).toFixed(2)+'</td></tr>'; }),'No locked matches yet.');
+    return out+tbl(['Most wickets','M','O','R','W','Econ'],bowl.map(function(p){ return '<tr><td><button class="plain" data-a="prof" data-p="'+p.id+'">'+who(L,p.id)+'</button></td><td>'+p.m+'</td><td>'+ovStr(p.balls)+'</td><td>'+p.rc+'</td><td><b>'+p.w+'</b></td><td>'+(p.rc/(p.balls/6)).toFixed(2)+'</td></tr>'; }),'No locked matches yet.');
   }
   if(U.ttab==='loud'){
     var ld=loudest(L).slice(0,12);
     return out+tbl(['Loudest in the stands','Chirps','Reactions','Calls','Pts'],ld.map(function(x){ return '<tr><td><span class="pl">'+esc(nameOf(x.id))+'</span></td><td>'+x.chirps+'</td><td>'+x.rx+'</td><td>'+x.calls+'</td><td><b>'+x.pts+'</b></td></tr>'; }),'Nobody has chirped yet.')+
       '<p class="sub">2 points a chirp, 1 for every reaction you get, 10 for calling a winner. It has nothing to do with the cricket.</p>';
   }
+  if(fmtOf(L)==='groups') return out+groupTablesHTML(L)+knockoutHTML(L)+'<div class="row">'+waBtn('wafixtures','','Share fixtures to WhatsApp')+'</div>'+leadersHTML(L)+awardsHTML(L)+trumpEntryHTML(L);
   return out+tbl(['Team','P','W','L','T','Pts','NRR'],pointsTable(L).map(function(r,i){ var n=r.p?(r.nrr>0?'+':'')+r.nrr.toFixed(2):'-';
       return '<tr'+(i===0&&r.p?' class="top"':'')+'><td><span class="rank">'+(i+1)+'</span> <b>'+esc(r.t.name)+'</b></td><td>'+r.p+'</td><td>'+r.w+'</td><td>'+r.l+'</td><td>'+r.d+'</td><td><b>'+r.pts+'</b></td><td'+(r.p?' class="'+(r.nrr>=0?'pos':'neg')+'"':'')+'>'+n+'</td></tr>'; }),'Add teams to see the table.')+
-    '<p class="sub">A win is 2 points, a tie 1. NRR is net run rate.</p>'+leadersHTML(L)+awardsHTML(L);
+    '<p class="sub">A win is 2 points, a tie 1. NRR is net run rate.</p>'+leadersHTML(L)+awardsHTML(L)+knockoutHTML(L)+trumpEntryHTML(L);
 }
 
 /* ---------- Sponsors ---------- */
@@ -1307,10 +1314,10 @@ function adForm(){
     '<p class="err" id="ad-err" hidden>Add a business name and a headline.</p><button class="btn spo block" data-a="adsend">Send to the league admin</button></div></section>';
 }
 function vSponsors(){
-  var L=league(), out='';
+  var L=league(), out=sponsorsSection(L);
   if(isAdmin()){
     var pend=L.ads.filter(function(a){ return a.status==='pending'; }), run=L.ads.filter(function(a){ return a.status==='live'||a.status==='paused'; }), rej=L.ads.filter(function(a){ return a.status==='rejected'; });
-    out=shSub('Sponsor boards','Members see a board only after you approve it.','')+
+    out+=shSub('Sponsor boards','Members see a board only after you approve it.','')+
       '<section class="sect">'+sh('Waiting for you',pend.length?plural(pend.length,'board'):'')+(pend.length?pend.map(function(ad){ return adRow(ad,'<div class="row"><button class="btn off sm" data-a="adok" data-id="'+ad.id+'">Approve</button><button class="btn sm" data-a="adno" data-id="'+ad.id+'">Reject</button></div>'); }).join(''):'<p class="sub">Nothing waiting.</p>')+'</section>'+
       '<section class="sect">'+sh('Running',run.length?plural(run.length,'board'):'')+(run.length?run.map(function(ad){ return adRow(ad,'<div class="row"><button class="btn sm" data-a="'+(ad.status==='live'?'adpause':'adresume')+'" data-id="'+ad.id+'">'+(ad.status==='live'?'Pause':'Resume')+'</button></div>'); }).join(''):'<p class="sub">No boards running.</p>')+'</section>';
     if(rej.length) out+='<section class="sect">'+sh('Rejected','')+rej.map(function(ad){ return adRow(ad); }).join('')+'</section>';
@@ -1355,8 +1362,8 @@ function vLeague(){
   var adm=Object.keys(L.roles).filter(function(p){ return L.roles[p]==='admin'; }); if((isAdmin()||L.owner===S.me)&&adm.indexOf(S.me)<0) adm.unshift(S.me);
   out+='<section class="sect">'+sh('Official scorers and admins','')+'<div class="list">'+(adm.length?adm.map(function(p){ return '<div class="li"><span class="grow li-t">'+esc(nameOf(p))+'</span><span class="tagg g">Admin</span></div>'; }).join(''):'<div class="li"><span class="grow sub">No admin yet.</span></div>')+'</div>'+
     '<p class="sub">They score every ball, lock results and approve sponsor boards.</p></section>';
-  out+='<section class="sect">'+sh('Squads',L.teams.length?plural(L.teams.length,'team'):'')+'<div class="list">'+(L.teams.length?L.teams.map(function(t){ return '<div class="li st"><span class="tg">'+esc(t.short)+'</span><div class="grow"><p class="li-t">'+esc(t.name)+'</p><p class="li-d">'+esc(t.players.map(nameOf).join(', '))+'</p></div>'+(t.players.length?'<button class="btn sm" data-a="sharesquad" data-t="'+t.id+'">Share squad</button>':'')+'</div>'; }).join(''):'<div class="li"><span class="grow sub">No teams yet.</span></div>')+'</div>'+
-    (isAdmin()?'<div class="row"><button class="btn off sm" data-a="schedule"'+(L.teams.length<2?' disabled':'')+'>Schedule a match</button><button class="btn sm" data-a="teamnew">Add a team</button></div>':'')+'</section>';
+  out+='<section class="sect">'+sh('Squads',L.teams.length?plural(L.teams.length,'team'):'')+'<div class="list">'+(L.teams.length?L.teams.map(function(t){ return '<div class="li st"><span class="tg">'+esc(t.short)+'</span><div class="grow"><p class="li-t">'+esc(t.name)+'</p><p class="li-d">'+esc(t.players.map(nameOf).join(', '))+'</p></div>'+'<div class="row" style="justify-content:flex-end">'+(isAdmin()?'<button class="btn sm" data-a="teamedit" data-t="'+t.id+'">Edit squad</button>':'')+(t.players.length?'<button class="btn sm" data-a="sharesquad" data-t="'+t.id+'">Share squad</button>':'')+'</div></div>'; }).join(''):'<div class="li"><span class="grow sub">No teams yet.</span></div>')+'</div>'+
+    (isAdmin()?'<div class="row"><button class="btn off sm" data-a="schedule"'+(L.teams.length<2?' disabled':'')+'>Schedule a match</button><button class="btn sm" data-a="teamnew">Add a team</button><button class="btn sm" data-a="bulkteams">Bulk add teams</button></div>':'')+'</section>';
   if(isAdmin()){
     out+='<section class="sect">'+sh('Automatic roasts','')+'<div class="seg wide lm" role="group" aria-label="Roast level">'+[['spicy','Spicy'],['gentle','Praise only'],['off','Off']].map(function(x){ return '<button data-a="roast" data-v="'+x[0]+'" aria-pressed="'+(L.roast===x[0])+'">'+x[1]+'</button>'; }).join('')+'</div>'+
       '<p class="hint">Roast cards are worked out from the scorecard. Players can opt out one by one.</p></section>';
@@ -1371,6 +1378,7 @@ function vLeague(){
     '<label class="switch" for="noroast"><input type="checkbox" id="noroast" data-c="noroast"'+(L.noRoast.indexOf(S.me)>=0?' checked':'')+'>Keep me out of automatic roasts</label>'+
     '<label class="switch" for="snd"><input type="checkbox" id="snd" data-c="sound"'+(soundOn()?' checked':'')+'>Match sounds (bat, cheer, wickets)</label></div>'+
     '<p class="sub">Signed in with '+(PROV[au.provider]||'Email')+(au.email?' ('+esc(au.email)+')':'')+'.</p>'+
+    '<div class="row"><button class="btn sm" data-a="credit">My cricket profile</button><button class="btn sm" data-a="prof" data-p="'+S.me+'">My player profile</button></div>'+
     '<div class="row"><button class="btn sm" data-a="signout">Sign out</button><button class="btn sm" data-a="delacct">Delete my account</button></div></div></section>';
   if(S.blocked.length) out+='<section class="sect">'+sh('People you blocked','')+'<div class="list">'+S.blocked.map(function(p){ return '<div class="li"><span class="grow">'+esc(nameOf(p))+'</span><button class="btn sm" data-a="unblock" data-p="'+p+'">Unblock</button></div>'; }).join('')+'</div></section>';
   return out+'<section class="sect">'+sh('About Silly Point','')+'<div class="row"><button class="btn sm" data-a="rules">Banter rules</button><button class="btn sm" data-a="showintro">How it works</button></div>'+
@@ -1379,6 +1387,475 @@ function vLeague(){
 }
 
 /* ---------- Sheets (bottom dialogs) ---------- */
+/* ================= 0.5.2: tournaments, sponsors, permanent player profiles, saved-player pickers, cricket profile, trump cards ================= */
+var PROFILES={}, PROF_READY=false, PROF_UNSUB=null;
+function normName(n){ return String(n||'').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff\u0d00-\u0d7f]+/g,' ').trim(); }
+function fmtOf(L){ return (L&&L.format)||'open'; }
+function isTournament(L){ return ['rr','groups','ko'].indexOf(fmtOf(L))>=0; }
+function fmtLabel(f){ return {open:'Open League',single:'Single Match',rr:'Round-Robin Tournament',groups:'Groups + Knockouts',ko:'Straight Knockout'}[f]||'Open League'; }
+function teamLimitOf(L){ return Math.min(20,Math.max(2,+L.teamLimit||20)); }
+function groupCountOf(L){ return L.groupCount===4||L.groupCount===2?L.groupCount:(teamLimitOf(L)>=11?4:2); }
+function groupNames(L){ return groupCountOf(L)===4?['A','B','C','D']:['A','B']; }
+function stageLabel(m){ return {r32:'Round of 32',r16:'Round of 16',qf:'Quarterfinal',sf:'Semifinal',final:'Final'}[m.stage]||(m.stage==='group'?'Group '+m.group:''); }
+function matchTag(m){ var s=stageLabel(m); return s?'<span class="chip">'+esc(s)+'</span>':''; }
+var STAGE_ORDER=['group','rr','r32','r16','qf','sf','final'];
+var BT3=String.fromCharCode(96,96,96);
+
+/* ---------- permanent player profiles ---------- */
+function watchProfiles(){
+  if(!fbDb||PROF_UNSUB) return;
+  PROF_UNSUB=fbDb.collection('playerProfiles').onSnapshot(function(s){ PROFILES={}; s.docs.forEach(function(d){ PROFILES[d.id]=Object.assign({id:d.id},d.data()); }); PROF_READY=true; if(S.auth&&!U.sheet) maybeAskCricket(); render(true); },function(e){ console.warn('profiles',e); });
+}
+function memberUidByName(L,name){
+  var nn=normName(name); if(!nn||!L||!L.memberNames) return null;
+  var uids=Object.keys(L.memberNames);
+  for(var i=0;i<uids.length;i++) if(normName(L.memberNames[uids[i]])===nn) return uids[i];
+  return null;
+}
+function profileOfPlayer(L,pid){
+  var p=L&&L.people&&L.people[pid];
+  if(p&&p.prof&&PROFILES[p.prof]) return PROFILES[p.prof];
+  if(PROFILES[pid]) return PROFILES[pid];
+  var muid=memberUidByName(L,nameOf(pid));
+  if(muid&&PROFILES[muid]) return PROFILES[muid];
+  var n=normName(nameOf(pid)), matches=Object.keys(PROFILES).filter(function(id){ return PROFILES[id].norm===n; });
+  var claimed=matches.filter(function(id){ return PROFILES[id].uid===id; })[0];
+  var k=claimed||matches[0];
+  return k?PROFILES[k]:null;
+}
+function findProfileByName(n){
+  var nn=normName(n), matches=Object.keys(PROFILES).map(function(k){ return PROFILES[k]; }).filter(function(p){ return p.norm===nn; });
+  return matches.filter(function(p){ return p.uid===p.id; })[0]||matches[0]||null;
+}
+function ensureProfile(name,profId){
+  if(profId&&PROFILES[profId]) return Promise.resolve(profId);
+  if(!profId){ var ex=findProfileByName(name); if(ex) return Promise.resolve(ex.id); }
+  var id=profId||('pp'+newId('').replace(/[^a-z0-9]/gi,''));
+  var doc={name:String(name).slice(0,40),norm:normName(name),createdBy:S.me,createdAt:Date.now(),updatedAt:Date.now()};
+  if(profId) doc.uid=profId;
+  PROFILES[id]=Object.assign({id:id,byMatch:{},titles:{}},PROFILES[id]||{},doc);
+  return fbDb.collection('playerProfiles').doc(id).set(doc,{merge:true}).then(function(){ return id; },function(e){ console.warn('profile create',e); return id; });
+}
+function abilityLine(p){
+  if(!p) return '';
+  var bat={rhb:'RHB',lhb:'LHB'}[p.bat]||'';
+  var bowl={raf:'RA fast',ram:'RA medium',rao:'RA off-spin',ral:'RA leg-spin',laf:'LA fast',lam:'LA medium',las:'LA spin',none:''}[p.bowl]||'';
+  return [p.role,bat,bowl,p.age?p.age+' yrs':'',p.jersey?'#'+p.jersey:''].filter(Boolean).join(' · ');
+}
+function careerOf(p){
+  var c={m:0,inn:0,r:0,b:0,hs:0,hsNo:false,f4:0,f6:0,outs:0,thirties:0,fifties:0,hundreds:0,balls:0,rc:0,w:0,best:null,potm:0,titles:0,leagues:{}};
+  var bm=(p&&p.byMatch)||{};
+  Object.keys(bm).forEach(function(k){ var x=bm[k]; c.m++; c.inn+=x.inn||0; c.r+=x.r||0; c.b+=x.b||0; c.f4+=x.f4||0; c.f6+=x.f6||0; c.outs+=x.outs||0;
+    c.thirties+=x.thirties||0; c.fifties+=x.fifties||0; c.hundreds+=x.hundreds||0; c.balls+=x.balls||0; c.rc+=x.rc||0; c.w+=x.w||0; c.potm+=x.potm?1:0;
+    if((x.hs||0)>c.hs||((x.hs||0)===c.hs&&x.hsNo&&!c.hsNo)){ c.hs=x.hs||0; c.hsNo=!!x.hsNo; }
+    if(x.bw&&(!c.best||x.bw.w>c.best.w||(x.bw.w===c.best.w&&x.bw.r<c.best.r))) c.best=x.bw;
+    var lg=c.leagues[x.lid]||(c.leagues[x.lid]={lid:x.lid,name:x.lname||'Tournament',m:0,r:0,w:0,at:0}); lg.m++; lg.r+=x.r||0; lg.w+=x.w||0; lg.at=Math.max(lg.at,x.at||0);
+  });
+  c.titles=Object.keys((p&&p.titles)||{}).length;
+  c.sr=c.b?c.r/c.b*100:0; c.avg=c.outs?c.r/c.outs:c.r; c.econ=c.balls?c.rc/(c.balls/6):0;
+  return c;
+}
+function matchContribution(L,m){
+  var st=innings(L,m), out={};
+  function rec(pid){ return out[pid]||(out[pid]={inn:0,r:0,b:0,hs:0,hsNo:false,f4:0,f6:0,outs:0,thirties:0,fifties:0,hundreds:0,balls:0,rc:0,w:0,bw:null,potm:m.potm===pid}); }
+  st.forEach(function(s){ if(!s||!s.started) return;
+    s.batOrder.forEach(function(pid){ var x=s.bat[pid], c=rec(pid); c.inn++; c.r+=x.r; c.b+=x.b; c.f4+=x.f4; c.f6+=x.f6; if(x.out) c.outs++;
+      if(x.r>c.hs||(x.r===c.hs&&!x.out)){ c.hs=x.r; c.hsNo=!x.out; }
+      if(x.r>=100) c.hundreds++; else if(x.r>=50) c.fifties++; else if(x.r>=30) c.thirties++; });
+    s.bowlOrder.forEach(function(pid){ var x=s.bowl[pid], c=rec(pid); c.balls+=x.balls; c.rc+=x.r; c.w+=x.w; if(!c.bw||x.w>c.bw.w||(x.w===c.bw.w&&x.r<c.bw.r)) c.bw={w:x.w,r:x.r}; });
+  });
+  return out;
+}
+function recordCareer(L,m){
+  if(!fbDb||!isAdmin()) return Promise.resolve();
+  var contrib=matchContribution(L,m), ids=Object.keys(contrib), jobs=[], links={};
+  ids.forEach(function(pid){
+    var pname=nameOf(pid), linked=L.people&&L.people[pid]&&L.people[pid].prof;
+    var muid=linked||((L.members||[]).indexOf(pid)>=0?pid:memberUidByName(L,pname));
+    var prof=muid?(PROFILES[muid]||null):profileOfPlayer(L,pid);
+    var pCreate=prof?Promise.resolve(prof.id):ensureProfile(pname,muid||null);
+    jobs.push(pCreate.then(function(profId){
+      if(!(L.people[pid]&&L.people[pid].prof===profId)){ L.people[pid]=Object.assign({},L.people[pid]||{name:pname},{prof:profId}); links[pid]=1; }
+      var key=L.id+'_'+m.id, c=contrib[pid]; c.lid=L.id; c.lname=L.name; c.at=Date.now();
+      var bm={}; bm[key]=c;
+      var patch={name:String(pname).slice(0,40),norm:normName(pname),updatedAt:Date.now(),byMatch:bm};
+      return fbDb.collection('playerProfiles').doc(profId).set(patch,{merge:true});
+    }));
+  });
+  return Promise.all(jobs).then(function(){ if(Object.keys(links).length) CLOUD.saveLeague(L,{people:L.people}); return recordTitles(L); }).catch(function(e){ console.warn('career',e); });
+}
+function championOf(L){
+  var f=L.matches.filter(function(m){ return m.stage==='final'&&m.status==='final'; })[0];
+  if(f){ var w=koWinner(L,f); return w||null; }
+  if(fmtOf(L)==='rr'){ var ms=L.matches.filter(function(m){ return m.stage==='rr'; }); if(ms.length&&ms.every(function(m){ return m.status==='final'; })){ var t=pointsTable(L); return t[0]&&t[0].p?t[0].t.id:null; } }
+  if(fmtOf(L)==='single'){ var fin=L.matches.filter(function(m){ return m.status==='final'; }); if(fin.length){ var r=resultOf(L,fin[0],innings(L,fin[0])); return r&&r.win?r.win:null; } }
+  return null;
+}
+function recordTitles(L){
+  var champ=championOf(L); if(!champ||!isAdmin()) return Promise.resolve();
+  var t=teamOf(L,champ); if(!t) return Promise.resolve();
+  return Promise.all(t.players.map(function(pid){ var prof=profileOfPlayer(L,pid); if(!prof) return null; var tt={}; tt[L.id]=L.name; var patch={updatedAt:Date.now(),titles:tt};
+    return fbDb.collection('playerProfiles').doc(prof.id).set(patch,{merge:true}); }));
+}
+
+/* ---------- cricket profile ---------- */
+var CR={role:['Batter','Bowler','All-rounder','Wicketkeeper'],bat:[['rhb','Right-hand bat'],['lhb','Left-hand bat']],pos:['Opener','Top order','Middle order','Finisher'],
+  bowl:[['raf','Right-arm fast'],['ram','Right-arm medium'],['rao','Right-arm off-spin'],['ral','Right-arm leg-spin'],['laf','Left-arm fast'],['lam','Left-arm medium'],['las','Left-arm spin'],['none',"Doesn't bowl"]],
+  build:['Lean','Athletic','Medium','Strong'],field:['Outfield','Inner ring','Slip / Close','Wicketkeeper']};
+function myCricket(){ return PROFILES[S.me]||{}; }
+function chipRow(name,list,cur){
+  return '<div class="fchips" role="group" aria-label="'+esc(name)+'">'+list.map(function(o){ var v=Array.isArray(o)?o[0]:o, l=Array.isArray(o)?o[1]:o;
+    return '<button type="button" data-a="crpick" data-k="'+name+'" data-v="'+esc(v)+'" aria-pressed="'+(cur===v)+'">'+esc(l)+'</button>'; }).join('')+'</div><input type="hidden" id="cr-'+name+'" value="'+esc(cur||'')+'">';
+}
+function cricketSheet(first){
+  var p=myCricket();
+  return sheet('Your cricket profile','<p class="sub">'+(first?'Tell your league how you play. You can change this anytime from Your account.':'Update your cricket details.')+'</p>'+
+    '<div class="two"><div class="f"><label for="cr-age">Age</label><input id="cr-age" type="number" min="5" max="99" inputmode="numeric" value="'+(p.age||'')+'"></div><div class="f"><label for="cr-jersey">Jersey # (optional)</label><input id="cr-jersey" type="number" min="0" max="999" inputmode="numeric" value="'+(p.jersey||'')+'"></div></div>'+
+    '<div class="f"><label>Build</label>'+chipRow('build',CR.build,p.build)+'</div>'+
+    '<div class="f"><label>Playing role</label>'+chipRow('role',CR.role,p.role)+'</div>'+
+    '<div class="f"><label>Batting style</label>'+chipRow('bat',CR.bat,p.bat)+'</div>'+
+    '<div class="f"><label>Batting position</label>'+chipRow('pos',CR.pos,p.pos)+'</div>'+
+    '<div class="f"><label>Bowling style</label>'+chipRow('bowl',CR.bowl,p.bowl)+'</div>'+
+    '<div class="f"><label>Fielding</label>'+chipRow('field',CR.field,p.field)+'</div>'+
+    '<div class="f"><label for="cr-strength">Strength / specialty (optional)</label><input id="cr-strength" maxlength="40" placeholder="For example: Yorker specialist" value="'+esc(p.strength||'')+'"></div>'+
+    '<button class="btn off block" data-a="crsave">Save my cricket profile</button>'+(first?'<div style="margin-top:8px"><button class="btn block" data-a="crlater">Later</button></div>':''));
+}
+function maybeAskCricket(){
+  if(!S.auth||!S.me||!PROF_READY||U.sheet||U.cricketAsked||U.loading) return;
+  if(!(S.auth.name||nameOf(S.me))||nameOf(S.me)==='Someone') return;
+  var p=PROFILES[S.me];
+  if(p&&(p.role||p.skipped)) return;
+  if(!S.leagues||!S.leagues.length) return;
+  U.cricketAsked=true; openSheet({t:'cricket',first:true});
+}
+
+/* ---------- saved player picker ---------- */
+function directoryPlayers(L){
+  var out=[], seen={};
+  function add(key,name,prof,kind){ var n=normName(name); if(!n||seen[n]) return; seen[n]=1; out.push({key:key,name:name,prof:prof,kind:kind}); }
+  (L.members||[]).forEach(function(uid){ add('u:'+uid,(L.memberNames&&L.memberNames[uid])||nameOf(uid),uid,'member'); });
+  Object.keys(PROFILES).forEach(function(id){ add('p:'+id,PROFILES[id].name,id,'saved'); });
+  return out.sort(function(a,b){ return a.name.localeCompare(b.name); });
+}
+function pickedList(scope){ U.picked=U.picked||{}; return U.picked[scope]||(U.picked[scope]=[]); }
+function pickerHTML(L,scope,excludeNames){
+  var list=directoryPlayers(L).filter(function(x){ return (excludeNames||[]).map(normName).indexOf(normName(x.name))<0; }), q=(U.pickQ&&U.pickQ[scope])||'';
+  if(!list.length) return '<p class="hint">No saved players yet. Type or paste names below; they are saved for next time.</p>';
+  var shown=q?list.filter(function(x){ return normName(x.name).indexOf(normName(q))>=0; }):list, sel=pickedList(scope);
+  return '<div class="f"><label for="pick-q-'+scope+'">Pick saved players (tap to add)</label>'+(list.length>8?'<input id="pick-q-'+scope+'" data-pickq="'+scope+'" placeholder="Search saved players" value="'+esc(q)+'">':'')+
+    '<div class="fchips" id="pick-'+scope+'" role="group" aria-label="Saved players" style="margin-top:6px">'+shown.map(function(x){ var on=sel.indexOf(x.key)>=0, ab=abilityLine(PROFILES[x.prof]);
+      return '<button type="button" data-a="pickplayer" data-s="'+scope+'" data-k="'+esc(x.key)+'" aria-pressed="'+on+'">'+esc(x.name)+(ab?'<small> · '+esc(ab)+'</small>':'')+(x.kind==='member'?'<small> · member</small>':'')+'</button>'; }).join('')+'</div></div>';
+}
+function pickedEntries(scope){
+  return pickedList(scope).map(function(k){ var id=k.slice(2); if(k.indexOf('u:')===0){ var L=league(); return {name:(L.memberNames&&L.memberNames[id])||nameOf(id),prof:id,uid:id}; } var p=PROFILES[id]; return p?{name:p.name,prof:id}:null; }).filter(Boolean);
+}
+
+/* ---------- tournament setup ---------- */
+function tournamentSetupHTML(L){
+  var f=fmtOf(L);
+  if(f==='open'&&!L.teamLimit) return isAdmin()?'<section class="sect">'+sh('Tournament','')+'<div class="row"><button class="btn sm" data-a="tsettings">Set up a tournament</button></div><p class="hint">Choose a format and up to 20 teams, run a single match, or keep playing open matches.</p></section>':'';
+  var lim=f==='single'?2:teamLimitOf(L), nt=L.teams.length;
+  var gen=L.matches.some(function(m){ return m.stage; });
+  var h='<section class="sect">'+sh(fmtLabel(f),esc(L.name))+'<div class="list"><div class="li st"><span class="tg">'+nt+'</span><div class="grow"><p class="li-t">'+nt+' of '+lim+' teams added</p><p class="li-d">'+(gen?plural(L.matches.filter(function(m){ return m.stage; }).length,'fixture')+' generated':nt>=2?(isTournament(L)?'Ready to generate fixtures.':'Ready for matches.'):'Add at least 2 teams.')+'</p></div></div></div><div class="row">';
+  if(isAdmin()){
+    h+='<button class="btn sm" data-a="tsettings">Tournament settings</button>';
+    if(nt<lim) h+='<button class="btn off sm" data-a="bulkteams">Bulk add teams</button>';
+    if(f==='groups'&&nt>=2&&!gen) h+='<button class="btn sm" data-a="groups">Groups</button>';
+    if(isTournament(L)&&!gen&&nt>=2) h+='<button class="btn off sm" data-a="genfix">Generate fixtures</button>';
+    if(f==='single'&&nt>=2&&!L.matches.length) h+='<button class="btn off sm" data-a="schedule">Start the match</button>';
+  }
+  if(gen) h+='<button class="btn sm" data-a="wafixtures">Share fixtures to WhatsApp</button>';
+  var ko=knockoutActionsHTML(L);
+  return h+'</div>'+ko+'</section>';
+}
+function knockoutActionsHTML(L){
+  var h='', ko=koMatches(L);
+  if(isAdmin()&&fmtOf(L)==='groups'&&groupDone(L)&&!ko.length) h+='<div class="row"><button class="btn off sm" data-a="genko">Generate Knockouts</button></div>';
+  var plan=isAdmin()?nextRoundPlan(L):null;
+  if(plan) h+='<div class="row"><button class="btn off sm" data-a="nextround">Create next round ('+stageLabel({stage:plan.stage})+')</button></div>';
+  return h;
+}
+function settingsSheet(){
+  var L=league(), f=fmtOf(L), lim=teamLimitOf(L);
+  return sheet('Tournament settings','<div class="f"><label for="ts-name">Tournament name</label><input id="ts-name" maxlength="40" value="'+esc(L.name)+'"></div>'+
+    '<div class="f"><label for="ts-format">Format</label><select id="ts-format">'+[['open','Open League (manual matches)'],['single','Single Match'],['rr','Round-Robin Tournament (points)'],['groups','Groups + Knockouts'],['ko','Straight Knockout']].map(function(o){ return '<option value="'+o[0]+'"'+(f===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join('')+'</select></div>'+
+    '<div class="f"><label>Number of teams (2 to 20)</label><div class="fchips" role="group" aria-label="Number of teams">'+[2,4,6,8,12,16,20].map(function(n){ return '<button type="button" data-a="limpick" data-v="'+n+'" aria-pressed="'+(n===lim)+'">'+n+'</button>'; }).join('')+'</div><input id="ts-limit" type="number" min="2" max="20" inputmode="numeric" value="'+lim+'" style="margin-top:6px"></div>'+
+    '<div class="f"><label for="ts-groups">Groups (for Groups + Knockouts)</label><select id="ts-groups"><option value="2"'+(groupCountOf(L)===2?' selected':'')+'>2 groups (A, B)</option><option value="4"'+(groupCountOf(L)===4?' selected':'')+'>4 groups (A, B, C, D)</option></select></div>'+
+    '<button class="btn off block" data-a="tsettingssave">Save settings</button>');
+}
+function uniqueShort(name,used){
+  var clean=String(name).replace(/[^A-Za-z0-9 ]/g,'').trim(), w=clean.split(/\s+/).filter(Boolean);
+  var base=(w.length>1?w.map(function(x){ return x.charAt(0); }).join(''):w[0]||'T').toUpperCase();
+  var cands=[base.slice(0,3),base.slice(0,2),clean.replace(/\s/g,'').slice(0,3).toUpperCase(),clean.replace(/\s/g,'').slice(0,2).toUpperCase()];
+  for(var i=0;i<cands.length;i++) if(cands[i].length>=2&&used.indexOf(cands[i])<0) return cands[i];
+  var b=(base.slice(0,2)||'T'); for(var k=1;k<100;k++){ var c=(b+k).slice(0,3); if(used.indexOf(c)<0) return c; }
+  return 'T'+used.length;
+}
+function addTeamsBulk(L,names){
+  var lim=fmtOf(L)==='single'?2:teamLimitOf(L), room=Math.max(0,lim-L.teams.length), skipped=Math.max(0,names.length-room);
+  names=names.slice(0,room);
+  var used=L.teams.map(function(t){ return t.short; }), have=L.teams.map(function(t){ return t.name.toLowerCase(); }), added=0;
+  names.forEach(function(n){ if(have.indexOf(n.toLowerCase())>=0) return; have.push(n.toLowerCase());
+    var short=uniqueShort(n,used); used.push(short); added++;
+    L.teams.push({id:newId('t'),name:n.slice(0,30),short:short,color:TEAMCOL[L.teams.length%TEAMCOL.length],players:[]}); });
+  if(fmtOf(L)==='groups') assignGroups(L,false);
+  return {added:added,skipped:skipped};
+}
+function assignGroups(L,shuffle){
+  var ids=L.teams.map(function(t){ return t.id; }), g=groupNames(L);
+  if(shuffle) for(var i=ids.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)), t=ids[i]; ids[i]=ids[j]; ids[j]=t; }
+  L.groups=L.groups||{};
+  ids.forEach(function(id,i){ if(shuffle||!L.groups[id]||g.indexOf(L.groups[id])<0) L.groups[id]=g[i%g.length]; });
+}
+function groupsSheet(){
+  var L=league(), g=groupNames(L);
+  return sheet('Groups','<p class="sub">Teams are balanced across groups. Change any team, or shuffle.</p><div class="list">'+L.teams.map(function(t){
+    return '<div class="li"><span class="tg">'+esc(t.short)+'</span><span class="grow li-t">'+esc(t.name)+'</span><label class="sr" for="grp-'+t.id+'">Group for '+esc(t.name)+'</label><select id="grp-'+t.id+'" data-c="teamgroup" data-t="'+t.id+'">'+g.map(function(x){ return '<option'+(L.groups&&L.groups[t.id]===x?' selected':'')+'>'+x+'</option>'; }).join('')+'</select></div>'; }).join('')+'</div>'+
+    '<div class="row"><button class="btn sm" data-a="shufflegroups">Shuffle groups</button><button class="btn off sm" data-a="close">Done</button></div>');;
+}
+
+/* ---------- fixtures ---------- */
+function rrPairs(ids){
+  var a=ids.slice(); if(a.length%2) a.push(null);
+  var n=a.length, rounds=[];
+  for(var r=0;r<n-1;r++){ var pairs=[]; for(var i=0;i<n/2;i++){ var x=a[i], y=a[n-1-i]; if(x&&y) pairs.push(r%2&&i===0?[y,x]:[x,y]); }
+    rounds.push(pairs); var last=a.pop(); a.splice(1,0,last); }
+  return rounds;
+}
+function newFixture(L,a,b,extra,k){
+  return Object.assign({id:newId('m'),a:a,b:b,overs:L.overs,at:Date.now()+k*3600000,venue:'',status:'upcoming',toss:null,inn:[],potm:null,lock:null,audit:[],picks:{},fan:{},stick:{}},extra||{});
+}
+function koStageFor(size,round){ var left=size/Math.pow(2,round); return left>=32?'r32':left>=16?'r16':left>=8?'qf':left>=4?'sf':'final'; }
+function buildFixtures(L){
+  var f=fmtOf(L), out=[], k=0, ids=L.teams.map(function(t){ return t.id; });
+  if(f==='rr'){ rrPairs(ids).forEach(function(ps,r){ ps.forEach(function(p){ out.push(newFixture(L,p[0],p[1],{stage:'rr',round:r+1,label:'Round '+(r+1)},k++)); }); }); }
+  else if(f==='groups'){
+    assignGroups(L,false);
+    var per=groupNames(L).map(function(g){ var rounds=rrPairs(ids.filter(function(id){ return L.groups[id]===g; })), list=[], n=0; rounds.forEach(function(ps){ ps.forEach(function(p){ list.push({p:p,n:++n}); }); }); return {g:g,list:list}; });
+    var max=Math.max.apply(null,per.map(function(x){ return x.list.length; }).concat([0]));
+    for(var i=0;i<max;i++) per.forEach(function(x){ var it=x.list[i]; if(it) out.push(newFixture(L,it.p[0],it.p[1],{stage:'group',group:x.g,label:'Group '+x.g+' · Match '+it.n},k++)); });
+  } else if(f==='ko'){
+    var size=2; while(size<ids.length) size*=2;
+    var byes=size-ids.length, play=ids.slice(byes), stage=koStageFor(size,1), slot=0;
+    L.koByes=ids.slice(0,byes); L.koSize=size;
+    for(var j=0;j+1<play.length;j+=2){ out.push(newFixture(L,play[j],play[j+1],{stage:stage,slot:slot,label:stageLabel({stage:stage})+' '+(slot+1)},k++)); slot++; }
+  }
+  return out;
+}
+function saveMatchesBatch(L,ms){
+  if(!fbDb||!ms.length) return Promise.resolve();
+  var chunks=[]; for(var i=0;i<ms.length;i+=400) chunks.push(ms.slice(i,i+400));
+  return Promise.all(chunks.map(function(c){ var b=fbDb.batch(); c.forEach(function(m){ var d=JSON.parse(JSON.stringify(m)); d.updatedAt=Date.now(); b.set(fbDb.collection('leagues').doc(L.id).collection('matches').doc(m.id),d,{merge:true}); }); return b.commit(); }));
+}
+function groupTable(L,g){
+  var sub={teams:L.teams.filter(function(t){ return L.groups&&L.groups[t.id]===g; }),matches:L.matches.filter(function(m){ return m.stage==='group'&&m.group===g; })};
+  return pointsTable(sub);
+}
+function groupDone(L){ var ms=L.matches.filter(function(m){ return m.stage==='group'; }); return ms.length>0&&ms.every(function(m){ return m.status==='final'; }); }
+function koMatches(L){ return L.matches.filter(function(m){ return ['r32','r16','qf','sf','final'].indexOf(m.stage)>=0; }); }
+function latestKoStage(L){ var st=koMatches(L).map(function(m){ return m.stage; }); var best=null; STAGE_ORDER.forEach(function(s){ if(st.indexOf(s)>=0) best=s; }); return best; }
+function nextStageName(s){ return {r32:'r16',r16:'qf',qf:'sf',sf:'final'}[s]||null; }
+function koWinner(L,m){ if(m.status!=='final') return null; if(m.koWinner) return m.koWinner; var r=resultOf(L,m,innings(L,m)); return r&&r.win?r.win:null; }
+function stageDone(L,s){ var ms=koMatches(L).filter(function(m){ return m.stage===s; }); return ms.length>0&&ms.every(function(m){ return !!koWinner(L,m); }); }
+function nextRoundPlan(L){
+  var s=latestKoStage(L); if(!s||s==='final'||!stageDone(L,s)) return null;
+  var nx=nextStageName(s); if(koMatches(L).some(function(m){ return m.stage===nx; })) return null;
+  var winners=koMatches(L).filter(function(m){ return m.stage===s; }).sort(function(a,b){ return (a.slot||0)-(b.slot||0); }).map(function(m){ return koWinner(L,m); });
+  var pool=(L.koByes||[]).concat(winners);
+  if(pool.length<2) return null;
+  return {stage:nx,teams:pool};
+}
+function createKoRound(L,stage,teams){
+  var out=[]; for(var i=0;i+1<teams.length;i+=2) out.push(newFixture(L,teams[i],teams[i+1],{stage:stage,slot:i/2,label:stageLabel({stage:stage})+' '+(i/2+1)},out.length));
+  L.koByes=teams.length%2?[teams[teams.length-1]]:[];
+  out.forEach(function(m){ L.matches.push(m); });
+  return saveMatchesBatch(L,out).then(function(){ return CLOUD.saveLeague(L,{koByes:L.koByes}); });
+}
+function generateKnockouts(L){
+  var gs=groupNames(L), top=gs.map(function(g){ return groupTable(L,g).slice(0,2).map(function(r){ return r.t.id; }); });
+  if(top.some(function(x){ return x.length<2; })) return Promise.reject(new Error('Each group needs at least 2 teams'));
+  var pairs=gs.length===2?[[top[0][0],top[1][1]],[top[1][0],top[0][1]]]:[[top[0][0],top[1][1]],[top[2][0],top[3][1]],[top[1][0],top[0][1]],[top[3][0],top[2][1]]];
+  var stage=gs.length===2?'sf':'qf';
+  var out=pairs.map(function(p,i){ return newFixture(L,p[0],p[1],{stage:stage,slot:i,label:stageLabel({stage:stage})+' '+(i+1)},i); });
+  out.forEach(function(m){ L.matches.push(m); });
+  return saveMatchesBatch(L,out);
+}
+
+/* ---------- sponsors ---------- */
+function titleSponsor(L){ var s=(L.tournamentSponsors||[]); return s.filter(function(x){ return /title/i.test(x.tier); })[0]||s[0]||null; }
+function sponsorStrip(L){ var s=titleSponsor(L); return s?'<p class="sub sponsor-strip">Sponsored by <b>'+esc(s.name)+'</b></p>':''; }
+function sponsorLine(L){ var s=titleSponsor(L); return s?'\n🤝 '+(s.tier||'Sponsored by')+': '+s.name:''; }
+function sponsorsSection(L){
+  var s=L.tournamentSponsors||[];
+  if(!s.length&&!isAdmin()) return '';
+  return '<section class="sect">'+sh('Tournament sponsors',s.length?plural(s.length,'sponsor'):'')+(s.length?'<div class="list">'+s.map(function(x,i){
+    return '<div class="li st"><div class="grow"><p class="li-t">'+esc(x.name)+'</p>'+(x.note?'<p class="li-d">'+esc(x.note)+'</p>':'')+'</div><span class="chip">'+esc(x.tier||'Sponsor')+'</span>'+(isAdmin()?'<button class="btn sm" data-a="sponedit" data-v="'+i+'">Edit</button>':'')+'</div>'; }).join('')+'</div>':'<p class="sub">No tournament sponsors yet.</p>')+
+    (isAdmin()?'<div><button class="btn sm" data-a="sponadd">Add tournament sponsor</button></div>':'')+'</section>';
+}
+function sponsorSheet(i){
+  var L=league(), x=(i>=0&&L.tournamentSponsors&&L.tournamentSponsors[i])||{name:'',tier:'Title Sponsor',note:''};
+  return sheet(i>=0?'Edit tournament sponsor':'Add tournament sponsor','<div class="f"><label for="sp-name">Sponsor name</label><input id="sp-name" maxlength="40" value="'+esc(x.name)+'"></div>'+
+    '<div class="f"><label for="sp-tier">Role</label><select id="sp-tier">'+['Title Sponsor','Co-Sponsor','Powered by','Sponsor'].map(function(t){ return '<option'+(x.tier===t?' selected':'')+'>'+t+'</option>'; }).join('')+'</select></div>'+
+    '<div class="f"><label for="sp-note">Tagline, phone or link (optional)</label><input id="sp-note" maxlength="60" value="'+esc(x.note||'')+'"></div>'+
+    '<p class="err" id="sp-err" hidden>Give the sponsor a name.</p><button class="btn off block" data-a="spongo" data-v="'+i+'">Save sponsor</button>'+
+    (i>=0?'<div style="margin-top:8px"><button class="btn red block" data-a="spondel" data-v="'+i+'">Remove sponsor</button></div>':''));
+}
+
+/* ---------- filter pills ---------- */
+function filterPills(L){
+  if(!L.matches.some(function(m){ return m.stage; })||L.matches.length<6) return '';
+  var opts=[['all','All'],['live','Live']];
+  if(fmtOf(L)==='groups') groupNames(L).forEach(function(g){ if(L.matches.some(function(m){ return m.group===g; })) opts.push(['g'+g,'Group '+g]); });
+  if(koMatches(L).length) opts.push(['ko','Knockouts']);
+  opts.push(['done','Done']);
+  var cur=U.mfilter||'all';
+  return '<div class="fchips" role="group" aria-label="Filter matches">'+opts.map(function(o){ return '<button data-a="mfilter" data-v="'+o[0]+'" aria-pressed="'+(cur===o[0])+'">'+o[1]+'</button>'; }).join('')+'</div>';
+}
+function matchPasses(m){
+  var f=U.mfilter||'all';
+  if(f==='all') return true;
+  if(f==='live') return m.status==='live';
+  if(f==='done') return m.status==='final';
+  if(f==='ko') return ['r32','r16','qf','sf','final'].indexOf(m.stage)>=0;
+  if(f.charAt(0)==='g') return m.stage==='group'&&m.group===f.charAt(1);
+  return true;
+}
+
+/* ---------- tables ---------- */
+function groupTablesHTML(L){
+  if(fmtOf(L)!=='groups') return '';
+  return groupNames(L).map(function(g){ var rows=groupTable(L,g); if(!rows.length) return '';
+    return '<section class="sect">'+sh('Group '+g,'Top 2 qualify')+tbl(['Team','P','W','L','T','Pts','NRR'],rows.map(function(r,i){ var n=r.p?(r.nrr>0?'+':'')+r.nrr.toFixed(2):'-';
+      return '<tr'+(i<2&&r.p?' class="top"':'')+'><td><span class="rank">'+(i+1)+'</span> <b>'+esc(r.t.name)+'</b>'+(i<2?' <span class="chip">Q</span>':'')+'</td><td>'+r.p+'</td><td>'+r.w+'</td><td>'+r.l+'</td><td>'+r.d+'</td><td><b>'+r.pts+'</b></td><td'+(r.p?' class="'+(r.nrr>=0?'pos':'neg')+'"':'')+'>'+n+'</td></tr>'; }),'No teams in this group.')+'</section>'; }).join('');
+}
+function knockoutHTML(L){
+  var ko=koMatches(L), h='', champ=championOf(L);
+  if(!ko.length&&!(L.koByes&&L.koByes.length)&&!champ) return '';
+  h+='<section class="sect">'+sh(isTournament(L)?'Knockout stage':'Result','');
+  if(L.koByes&&L.koByes.length) h+='<p class="sub">Bye: '+esc(L.koByes.map(function(id){ var t=teamOf(L,id); return t?t.name:''; }).join(', '))+'</p>';
+  ['r32','r16','qf','sf','final'].forEach(function(s){
+    var ms=ko.filter(function(m){ return m.stage===s; }).sort(function(a,b){ return (a.slot||0)-(b.slot||0); }); if(!ms.length) return;
+    h+='<p class="li-t">'+stageLabel({stage:s})+'</p><div class="list">'+ms.map(function(m){ var A=teamOf(L,m.a), B=teamOf(L,m.b), w=koWinner(L,m), r=m.status==='final'?resultOf(L,m,innings(L,m)):null;
+      return '<div class="li st"><div class="grow"><p class="li-t">'+esc(A?A.name:'?')+' v '+esc(B?B.name:'?')+'</p><p class="li-d">'+(r?esc(r.text)+(r.win||m.koWinner?'':' · tie, admin picks who goes through'):m.status==='live'?'Live now':'Coming up')+'</p></div>'+
+        (w?'<span class="tagg g">'+esc(teamOf(L,w).short)+'</span>':'<button class="btn sm" data-a="open" data-m="'+m.id+'">Open</button>')+
+        (isAdmin()&&m.status==='final'&&r&&!r.win&&!m.koWinner?'<button class="btn off sm" data-a="kotie" data-m="'+m.id+'">Pick winner</button>':'')+'</div>'; }).join('')+'</div>';
+  });
+  h+=knockoutActionsHTML(L);
+  if(champ&&teamOf(L,champ)) h+='<div class="card"><p class="t-title">Tournament Champion</p><p class="li-t">🏆 '+esc(teamOf(L,champ).name)+'</p></div>';
+  return h+'</section>';
+}
+
+/* ---------- WhatsApp ---------- */
+function fixturesText(L){
+  var ms=L.matches.filter(function(m){ return m.stage; }).slice().sort(function(a,b){ return a.at-b.at; });
+  var t='🏏 *'+L.name+'*: Fixtures\n'+fmtLabel(fmtOf(L))+' · '+L.teams.length+' teams';
+  var groups={};
+  ms.forEach(function(m){ var k=m.stage==='group'?'Group '+m.group:m.stage==='rr'?'Round '+m.round:stageLabel(m); (groups[k]=groups[k]||[]).push(m); });
+  Object.keys(groups).forEach(function(k){ t+='\n\n*'+k+'*\n'+groups[k].map(function(m){ var A=teamOf(L,m.a), B=teamOf(L,m.b), r=m.status==='final'?resultOf(L,m,innings(L,m)):null;
+    return '▫️ '+(A?A.name:'?')+' v '+(B?B.name:'?')+(r?' — '+r.text:''); }).join('\n'); });
+  if(L.koByes&&L.koByes.length) t+='\n\nBye: '+L.koByes.map(function(id){ return teamOf(L,id).name; }).join(', ');
+  return t+sponsorLine(L)+'\n\nSilly Point · Invite code: '+L.code;
+}
+function tournamentTableText(L){
+  if(fmtOf(L)!=='groups'&&!koMatches(L).length) return null;
+  var t='📊 *'+L.name+'*';
+  if(fmtOf(L)==='groups') groupNames(L).forEach(function(g){ var rows=groupTable(L,g); if(!rows.length) return;
+    t+='\n\n*Group '+g+'*\n'+BT3+pad('#  Team',16)+' P  W  L Pts  NRR\n'+rows.map(function(r,i){ return pad((i+1)+(i<2?'Q ':'  ')+r.t.name,16)+' '+pad(r.p,2)+' '+pad(r.w,2)+' '+pad(r.l,2)+' '+pad(r.pts,3)+'  '+(r.p?(r.nrr>0?'+':'')+r.nrr.toFixed(2):'-'); }).join('\n')+'\n'+BT3; });
+  var ko=koMatches(L); if(ko.length){ t+='\n\n🏆 *Knockouts*'; STAGE_ORDER.forEach(function(s){ ko.filter(function(m){ return m.stage===s; }).forEach(function(m){ var r=m.status==='final'?resultOf(L,m,innings(L,m)):null; t+='\n'+stageLabel(m)+': '+teamOf(L,m.a).name+' v '+teamOf(L,m.b).name+(r?' — '+r.text:''); }); }); }
+  var ch=championOf(L); if(ch&&teamOf(L,ch)) t+='\n\n🏆 *Champion: '+teamOf(L,ch).name+'*';
+  return t+sponsorLine(L)+'\n\nSilly Point';
+}
+
+/* ---------- playing XI ---------- */
+function xiOf(L,m,teamId){
+  var t=teamOf(L,teamId); if(!t) return [];
+  var x=m&&m.xi&&m.xi[teamId];
+  var list=x&&x.length?x.filter(function(p){ return t.players.indexOf(p)>=0; }):t.players;
+  return list.length?list:t.players;
+}
+function lastXI(L,teamId,exceptId){
+  var ms=L.matches.filter(function(m){ return m.id!==exceptId&&m.xi&&m.xi[teamId]&&m.xi[teamId].length&&(m.a===teamId||m.b===teamId); }).sort(function(a,b){ return b.at-a.at; });
+  return ms.length?ms[0].xi[teamId]:null;
+}
+function xiSel(L,m,tid){ U.xi=U.xi||{}; if(!U.xi[tid]) U.xi[tid]=((m.xi&&m.xi[tid])||teamOf(L,tid).players).slice(); return U.xi[tid]; }
+function xiSheet(L,m){
+  var h=[m.a,m.b].map(function(tid){ var t=teamOf(L,tid), sel=xiSel(L,m,tid);
+    return '<p class="li-t">'+esc(t.name)+' · '+sel.length+' picked</p><div class="row"><button class="btn sm" data-a="xiall" data-m="'+m.id+'" data-t="'+tid+'">All squad</button>'+(lastXI(L,tid,m.id)?'<button class="btn sm" data-a="xilast" data-m="'+m.id+'" data-t="'+tid+'">Last match XI</button>':'')+'</div>'+
+      '<div class="fchips" role="group" aria-label="'+esc(t.name)+' squad">'+t.players.map(function(p){ return '<button type="button" data-a="xitoggle" data-m="'+m.id+'" data-t="'+tid+'" data-p="'+p+'" aria-pressed="'+(sel.indexOf(p)>=0)+'">'+esc(nameOf(p))+'</button>'; }).join('')+'</div>'+
+      pickerHTML(L,'xi-'+tid,t.players.map(nameOf)); }).join('');
+  return sheet('Playing XI','<p class="sub">Tap players to pick who plays this match. Saved players and league members join the squad with one tap.</p>'+h+'<button class="btn off block" data-a="xisave" data-m="'+m.id+'">Save playing XI</button>');
+}
+
+/* ---------- player profile view ---------- */
+function profileSheet(L,pid){
+  var prof=profileOfPlayer(L,pid), name=prof?prof.name:nameOf(pid);
+  var local=playerStats(L).filter(function(x){ return x.id===pid; })[0]||{m:0,r:0,b:0,hs:0,f6:0,f4:0,outs:0,balls:0,rc:0,w:0};
+  var view=U.profView||'all';
+  var c=prof?careerOf(prof):null;
+  var ab=prof?abilityLine(prof):'';
+  var details=prof?[prof.build?'Build: '+prof.build:'',prof.pos?'Bats: '+prof.pos:'',prof.field?'Fields: '+prof.field:'',prof.strength?'💪 '+prof.strength:''].filter(Boolean):[];
+  var h='<p class="li-t">'+esc(name)+'</p>'+(ab?'<p class="sub">'+esc(ab)+'</p>':'')+(details.length?'<p class="sub">'+esc(details.join(' · '))+'</p>':'')+
+    '<div class="seg wide lm" role="group" aria-label="Stats range"><button data-a="profview" data-v="this" data-p="'+pid+'" aria-pressed="'+(view==='this')+'">This Tournament</button><button data-a="profview" data-v="all" data-p="'+pid+'" aria-pressed="'+(view==='all')+'">All-Time Career</button></div>';
+  if(view==='this'){
+    h+=tbl(['Matches','Runs','HS','SR','Wkts','Econ'],['<tr><td>'+local.m+'</td><td><b>'+local.r+'</b></td><td>'+local.hs+'</td><td>'+(local.b?(local.r/local.b*100).toFixed(0):'-')+'</td><td><b>'+local.w+'</b></td><td>'+(local.balls?(local.rc/(local.balls/6)).toFixed(2):'-')+'</td></tr>'],'');
+    h+='<p class="sub">From locked scorecards in '+esc(L.name)+'.</p>';
+  } else if(c){
+    h+=tbl(['Tournaments','Matches','Runs','HS','Wkts','PotM','Titles'],['<tr><td>'+Object.keys(c.leagues).length+'</td><td>'+c.m+'</td><td><b>'+c.r+'</b></td><td>'+c.hs+(c.hsNo?'*':'')+'</td><td><b>'+c.w+'</b></td><td>'+c.potm+'</td><td>'+c.titles+'</td></tr>'],'');
+    h+='<p class="sub">Batting: '+c.inn+' innings, average '+c.avg.toFixed(1)+', strike rate '+c.sr.toFixed(0)+', '+c.f4+' fours, '+c.f6+' sixes, '+c.thirties+' thirties, '+c.fifties+' fifties, '+c.hundreds+' hundreds.</p>'+
+      '<p class="sub">Bowling: '+ovStr(c.balls)+' overs, '+c.w+' wickets, economy '+(c.balls?c.econ.toFixed(2):'-')+(c.best?', best '+c.best.w+'/'+c.best.r:'')+'.</p>';
+    var ls=Object.keys(c.leagues).map(function(k){ return c.leagues[k]; }).sort(function(a,b){ return b.at-a.at; });
+    h+='<p class="li-t">Tournament history</p>'+(ls.length?'<div class="list">'+ls.map(function(x){ return '<div class="li"><span class="grow">'+esc(x.name)+': '+x.m+' match'+(x.m===1?'':'es')+' · '+x.r+' runs · '+x.w+' wkt'+(x.w===1?'':'s')+'</span></div>'; }).join('')+'</div>':'<p class="sub">No locked matches recorded yet.</p>');
+  } else h+='<p class="sub">No career record yet. It builds itself when matches are locked.</p>';
+  if(prof&&prof.id===S.me) h+='<div><button class="btn sm" data-a="credit">Edit my cricket profile</button></div>';
+  return sheet('Player profile',h);
+}
+
+/* ---------- trump cards ---------- */
+function cardPlayers(L){
+  var byProf={};
+  playerStats(L).forEach(function(s){ if(!s.m) return; var prof=profileOfPlayer(L,s.id); var key=prof?prof.id:'local:'+s.id;
+    if(byProf[key]) return;
+    if(prof&&prof.byMatch&&Object.keys(prof.byMatch).length){ var c=careerOf(prof); byProf[key]={name:prof.name,prof:prof,m:c.m,r:c.r,sr:c.sr,hs:c.hs,w:c.w,f6:c.f6}; }
+    else byProf[key]={name:nameOf(s.id),prof:prof,m:s.m,r:s.r,sr:s.b?s.r/s.b*100:0,hs:s.hs,w:s.w,f6:s.f6};
+  });
+  Object.keys(PROFILES).forEach(function(id){
+    if(byProf[id]) return;
+    var prof=PROFILES[id]; if(!prof||!prof.byMatch||!Object.keys(prof.byMatch).length) return;
+    var c=careerOf(prof); if(!c.m) return;
+    byProf[id]={name:prof.name,prof:prof,m:c.m,r:c.r,sr:c.sr,hs:c.hs,w:c.w,f6:c.f6};
+  });
+  return Object.keys(byProf).map(function(k){ return byProf[k]; });
+}
+function trumpEntryHTML(L){
+  var n=cardPlayers(L).length;
+  if(n<4) return '<section class="sect">'+sh('Cricket Cards','')+'<div class="card"><p class="sub">Cricket Cards unlocks once 4 players have locked match stats (currently '+n+'/4).</p></div></section>';
+  return '<section class="sect">'+sh('Cricket Cards',n+' player cards')+'<div class="row"><button class="btn off sm" data-a="trumpstart">Play Cricket Cards</button></div><p class="hint">Real stats only, from locked scorecards and career records.</p></section>';
+}
+function shuffleArr(a){ a=a.slice(); for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
+var TRUMP_STATS=[['r','Runs'],['sr','Strike Rate'],['hs','High Score'],['w','Wickets'],['f6','Sixes'],['m','Matches']];
+function trumpCardHTML(c,cls){
+  return '<div class="card'+(cls?' '+cls:'')+'"><p class="t-title">'+esc(c.name)+'</p>'+(c.prof&&abilityLine(c.prof)?'<p class="sub">'+esc(abilityLine(c.prof))+'</p>':'')+(c.prof&&c.prof.build?'<p class="sub">Build: '+esc(c.prof.build)+(c.prof.age?' · '+c.prof.age+' yrs':'')+'</p>':'')+
+    '<div class="list">'+TRUMP_STATS.map(function(s){ var v=c[s[0]]; return '<div class="li"><span class="grow">'+s[1]+'</span><b>'+(s[0]==='sr'?Math.round(v):v)+'</b></div>'; }).join('')+'</div></div>';
+}
+function trumpSheet(L){
+  var T=U.trump; if(!T) return '';
+  if(T.done) return sheet('Cricket Cards','<p class="li-t">'+(T.you>T.rival?'You win the game! 🏆':T.you<T.rival?'The rival wins this time.':'A tie!')+'</p><p class="sub">You '+T.you+' · Rival '+T.rival+' · '+T.ties+' tied</p><button class="btn off block" data-a="trumpshare">Share card win to WhatsApp</button><div class="row" style="margin-top:8px"><button class="btn sm" data-a="trumpstart">Play again</button><button class="btn sm" data-a="close">Close</button></div>');
+  var rd=T.rounds[T.round], h='<p class="sub">Round '+(T.round+1)+' of '+T.rounds.length+' · You '+T.you+' · Rival '+T.rival+'</p><p class="li-t">Your card</p>'+trumpCardHTML(rd[0],T.reveal&&T.result==='you'?'pop':'');
+  if(!T.reveal) h+='<p class="sub">Tap a stat to challenge.</p><div class="fchips" role="group" aria-label="Choose a stat">'+TRUMP_STATS.map(function(s){ return '<button data-a="trumppick" data-v="'+s[0]+'">'+s[1]+'</button>'; }).join('')+'</div>';
+  else h+='<p class="li-t">Rival card</p>'+trumpCardHTML(rd[1],T.result==='rival'?'pop':'')+'<p class="li-t">'+esc(T.msg)+'</p><button class="btn off block" data-a="trumpnext">'+(T.round+1<T.rounds.length?'Next round':'See the winner')+'</button>';
+  return sheet('Cricket Cards',h);
+}
+function teamEditSheet(L,tid){
+  var t=teamOf(L,tid);
+  return sheet('Edit squad: '+t.name,'<p class="sub">'+esc(t.players.map(nameOf).join(', ')||'No players yet')+'</p>'+pickerHTML(L,'edit-'+tid,t.players.map(nameOf))+
+    '<div class="f"><label for="edit-players">Add new players, separated by commas or a WhatsApp list</label><textarea id="edit-players" rows="3"></textarea></div>'+
+    '<button class="btn off block" data-a="teameditgo" data-t="'+tid+'">Add to squad</button>');
+}
+function bulkSheet(){
+  var L=league(), lim=fmtOf(L)==='single'?2:teamLimitOf(L);
+  return sheet('Bulk add teams','<p class="sub">'+(lim-L.teams.length)+' more team'+(lim-L.teams.length===1?'':'s')+' can be added (limit '+lim+').</p><div class="f"><label for="bulk-teams">Team names, one per line, separated by commas, or a numbered WhatsApp list</label><textarea id="bulk-teams" rows="8" placeholder="1. Desert Eagles&#10;2. Marina XI"></textarea></div><p class="err" id="bulk-err" hidden>Paste at least one team name.</p><button class="btn off block" data-a="bulkgo">Add teams</button>');
+}
+
 function sheet(title,body){ return '<div class="scrim" data-scrim><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sh-t"><div class="sheet-h"><h2 id="sh-t">'+esc(title)+'</h2><button class="x" data-a="close" aria-label="Close">✕</button></div>'+body+'</div></div>'; }
 function postById(pid){ var L=league(); for(var i=0;i<L.posts.length;i++) if(L.posts[i].id===pid) return L.posts[i]; return null; }
 function adById(aid){ var L=league(); for(var i=0;i<L.ads.length;i++) if(L.ads[i].id===aid) return L.ads[i]; return null; }
@@ -1437,7 +1914,7 @@ function sheetHTML(x){
   if(x.t==='wicket'&&m){
     var st=innings(L,m), s=st[st.length-1], bowl=teamOf(L,curInn(m).bowl);
     h='<div class="grid3">'+[['bowled','Bowled'],['caught','Caught'],['lbw','LBW'],['stumped','Stumped'],['runout','Run out'],['hitwicket','Hit wicket']].map(function(a){ return '<button class="btn'+(x.how===a[0]?' off':'')+'" data-a="wkhow" data-v="'+a[0]+'" aria-pressed="'+(x.how===a[0])+'">'+a[1]+'</button>'; }).join('')+'</div>';
-    if(x.how==='caught'||x.how==='stumped') h+='<div class="f"><label for="wk-f">'+(x.how==='caught'?'Caught by':'Stumped by')+'</label><select id="wk-f">'+bowl.players.filter(function(pl){ return x.how!=='stumped'||pl!==s.bw; }).map(function(pl,n){ return '<option value="'+pl+'"'+((x.how==='stumped'&&n===1)?' selected':'')+'>'+esc(nameOf(pl))+'</option>'; }).join('')+'</select></div>';
+    if(x.how==='caught'||x.how==='stumped') h+='<div class="f"><label for="wk-f">'+(x.how==='caught'?'Caught by':'Stumped by')+'</label><select id="wk-f">'+xiOf(L,m,bowl.id).filter(function(pl){ return x.how!=='stumped'||pl!==s.bw; }).map(function(pl,n){ return '<option value="'+pl+'"'+((x.how==='stumped'&&n===1)?' selected':'')+'>'+esc(nameOf(pl))+'</option>'; }).join('')+'</select></div>';
     if(x.how==='runout') h+='<div class="f"><label for="wk-who">Who is out</label><select id="wk-who"><option value="s">'+esc(nameOf(s.s))+' (striker)</option><option value="ns">'+esc(nameOf(s.ns))+' (non-striker)</option></select></div><div class="f"><label for="wk-r">Runs completed first</label><select id="wk-r"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></div>';
     return sheet('Wicket','<p class="sub">'+esc(nameOf(s.s))+' is facing '+esc(nameOf(s.bw))+'.</p>'+h+'<button class="btn red block" data-a="wkgo" data-m="'+m.id+'">Confirm wicket</button>');
   }
@@ -1455,7 +1932,7 @@ function sheetHTML(x){
     return sheet('Reopen '+A.short+' v '+B.short,'<p class="sub">The result unlocks so you can fix the scorecard. Your reason goes into the log that every member can read.</p><div class="f"><label for="reopen-why">What needs fixing?</label><input id="reopen-why" maxlength="80" placeholder="For example: last ball was 2 runs, not 3"></div><p class="err" id="reopen-err" hidden>Say what needs fixing.</p><button class="btn off block" data-a="reopengo" data-m="'+m.id+'">Reopen result</button>');
   }
   if(x.t==='audit'&&m) return sheet('Scorebook log','<p class="sub">Every lock and correction, visible to all members.</p><div class="list ledger">'+m.audit.map(function(a){ return '<div class="li"><div class="grow"><p class="li-t">'+esc(a.what)+'</p><p class="hint">'+esc(nameOf(a.by))+', '+esc(when(a.at))+'</p></div></div>'; }).join('')+'</div>');
-  if(x.t==='team') return sheet('Add a team','<div class="f"><label for="team-name">Team name</label><input id="team-name" maxlength="30"></div><div class="f"><label for="team-short">Short code (2 or 3 letters, optional)</label><input id="team-short" maxlength="3" autocapitalize="characters"><div class="fchips" id="short-chips" role="group" aria-label="Suggested short codes" style="margin-top:6px"></div></div><div class="f"><label for="team-players">Players, separated by commas or one per line</label><textarea id="team-players" rows="6" placeholder="For example: Shahid, Sadakath, Riyas, Nisar (this league plays '+L.size+' a side)"></textarea><p class="hint">Paste a whole squad in one go, separated by commas, or a WhatsApp attendance list (1. Shahid, 2) Sadakath, - Riyas). Numbers, bullets and emojis are removed.</p><div><button class="btn sm" data-a="squadclean">Clean up pasted list</button></div></div><p class="err" id="team-err" hidden>Add a team name and at least 2 players.</p><button class="btn off block" data-a="teamgo">Add team</button>');
+  if(x.t==='team') return sheet('Add a team',pickerHTML(L,'team',[])+'<div class="f"><label for="team-name">Team name</label><input id="team-name" maxlength="30"></div><div class="f"><label for="team-short">Short code (2 or 3 letters, optional)</label><input id="team-short" maxlength="3" autocapitalize="characters"><div class="fchips" id="short-chips" role="group" aria-label="Suggested short codes" style="margin-top:6px"></div></div><div class="f"><label for="team-players">Or add new players, separated by commas or one per line</label><textarea id="team-players" rows="6" placeholder="For example: Shahid, Sadakath, Riyas, Nisar (this league plays '+L.size+' a side)"></textarea><p class="hint">Paste a whole squad in one go, separated by commas, or a WhatsApp attendance list (1. Shahid, 2) Sadakath, - Riyas). Numbers, bullets and emojis are removed.</p><div><button class="btn sm" data-a="squadclean">Clean up pasted list</button></div></div><p class="err" id="team-err" hidden>Add a team name and at least 2 players.</p><button class="btn off block" data-a="teamgo">Add team</button>');
   if(x.t==='reject') return sheet('Reject this board','<p class="sub">The sponsor sees the reason.</p><div class="opts">'+REJ.map(function(w,i){ return '<button class="btn block" data-a="adnogo" data-id="'+x.id+'" data-v="'+i+'">'+w+'</button>'; }).join('')+'</div>');
   if(x.t==='rule') return sheet('Add a house rule','<div class="f"><label for="rule-t">Rule</label><input id="rule-t" maxlength="40" placeholder="For example: Roof on the full is six"></div><div class="f"><label for="rule-d">What it means (optional)</label><textarea id="rule-d" maxlength="140" rows="2"></textarea></div>'+
     '<div class="two"><div class="f"><label for="rule-tag">Short tag (optional)</label><input id="rule-tag" maxlength="12" placeholder="6 runs"></div><div class="f"><label for="rule-kind">Kind of rule</label><select id="rule-kind"><option value="y">Runs and scoring</option><option value="n" selected>House rule</option><option value="r">Not up for debate</option></select></div></div>'+
@@ -1465,11 +1942,11 @@ function sheetHTML(x){
     if(x.t==='nextbat'){
       if(sn.need!=='batter') return '';
       var bt=teamOf(L,curInn(m).bat);
-      return sheet('Wicket! Who is in next?','<p class="sub">'+esc(bt.name)+' are '+sn.runs+'/'+sn.wk+'. Tap the new batter.</p><div class="picks">'+bt.players.filter(function(p){ return !sn.bat[p]; }).map(function(p){ return '<button data-a="pickbat" data-m="'+m.id+'" data-p="'+p+'">'+esc(nameOf(p))+'</button>'; }).join('')+'</div><div class="row"><button class="btn sm" data-a="undo" data-m="'+m.id+'">Undo last ball</button><button class="btn sm" data-a="close">Later</button></div>');
+      return sheet('Wicket! Who is in next?','<p class="sub">'+esc(bt.name)+' are '+sn.runs+'/'+sn.wk+'. Tap the new batter.</p><div class="picks">'+xiOf(L,m,bt.id).filter(function(p){ return !sn.bat[p]; }).map(function(p){ return '<button data-a="pickbat" data-m="'+m.id+'" data-p="'+p+'">'+esc(nameOf(p))+'</button>'; }).join('')+'</div><div class="row"><button class="btn sm" data-a="undo" data-m="'+m.id+'">Undo last ball</button><button class="btn sm" data-a="close">Later</button></div>');
     }
     if(sn.need!=='bowler') return '';
     var bw=teamOf(L,curInn(m).bowl), lim2=bowlLimit(m.overs);
-    var lst=bw.players.map(function(p){ var xx=sn.bowl[p], why=p===sn.lastBw?'bowled the last over':(xx&&xx.balls>=lim2*6)?'has bowled '+plural(lim2,'over'):''; return {p:p,x:xx,why:why}; });
+    var lst=xiOf(L,m,bw.id).map(function(p){ var xx=sn.bowl[p], why=p===sn.lastBw?'bowled the last over':(xx&&xx.balls>=lim2*6)?'has bowled '+plural(lim2,'over'):''; return {p:p,x:xx,why:why}; });
     var fr=lst.some(function(b){ return !b.why; });
     return sheet('Over '+(sn.overs.length+1)+': who is bowling?','<p class="sub">Each bowler gets up to '+plural(lim2,'over')+'.</p><div class="picks">'+lst.map(function(b){ var dis=b.p===sn.lastBw||(b.why&&fr);
       return '<button data-a="pickbowl" data-m="'+m.id+'" data-p="'+b.p+'"'+(dis?' disabled':'')+'>'+esc(nameOf(b.p))+'<small>'+(b.why||(b.x?ovStr(b.x.balls)+' overs, '+b.x.w+' for '+b.x.r:'yet to bowl'))+'</small></button>'; }).join('')+'</div><div class="row"><button class="btn sm" data-a="close">Later</button></div>');
@@ -1481,6 +1958,16 @@ function sheetHTML(x){
   if(x.t==='ruledel'){ var r=L.rules[x.i]; if(!r) return '';
     return sheet('Delete this rule?','<p class="chirp-t">'+(x.i+1)+'. '+esc(r.t)+'</p><div class="opts"><button class="btn red block" data-a="ruledelgo" data-v="'+x.i+'">Delete rule</button><button class="btn block" data-a="close">Keep it</button></div>'); }
   if(x.t==='rules') return sheet('Banter rules','<ul><li>Roast the shot, not the person.</li><li>No jokes about family, religion, body or money.</li><li>No threats and no abuse, not even as a joke.</li><li>The scorebook is final. Appeal for fun, not for real.</li><li>Anyone can report a chirp or block a person. Admins remove chirps and stickers, and mute repeat offenders.</li></ul>');
+  if(x.t==='cricket') return cricketSheet(x.first);
+  if(x.t==='tsettings') return settingsSheet();
+  if(x.t==='bulkteams') return bulkSheet();
+  if(x.t==='groups') return groupsSheet();
+  if(x.t==='sponsor') return sponsorSheet(x.i);
+  if(x.t==='xi'&&m) return xiSheet(L,m);
+  if(x.t==='profile') return profileSheet(L,x.p);
+  if(x.t==='trump') return trumpSheet(L);
+  if(x.t==='teamedit') return teamEditSheet(L,x.t2);
+  if(x.t==='kotie'&&m) return sheet('Tie: who goes through?','<p class="sub">'+esc(teamOf(L,m.a).name)+' and '+esc(teamOf(L,m.b).name)+' finished level. Pick who goes through.</p><div class="row"><button class="btn off" data-a="kotiego" data-m="'+m.id+'" data-v="'+m.a+'">'+esc(teamOf(L,m.a).name)+'</button><button class="btn off" data-a="kotiego" data-m="'+m.id+'" data-v="'+m.b+'">'+esc(teamOf(L,m.b).name)+'</button></div>');
   return '';
 }
 /* ---------- Rendering ---------- */
@@ -1758,7 +2245,7 @@ var CLOUD=(function(){
         S.blocked=Array.isArray(d.blocked)?d.blocked:[];
         var lids=Array.isArray(d.leagueIds)?d.leagueIds:[];
         if(!d.name&&!U.sheet){ openSheet({t:'signin',p:p,user:{uid:u.uid,name:dn,email:S.auth.email}}); }
-        syncLeagueWatches(lids);
+        syncLeagueWatches(lids); watchProfiles();
       },function(err){ console.warn('user snap',err); U.loading=false; render(true); });
     }).catch(function(err){ console.warn('user init',err); U.loading=false; render(true); });
   }
@@ -1821,7 +2308,7 @@ var CLOUD=(function(){
     var docData=stripUndefined({
       id:L.id,name:L.name,place:L.place,overs:L.overs,size:L.size,ball:L.ball,code:L.code,sample:false,
       roast:'spicy',noRoast:[],muted:[],roles:L.roles,members:L.members,memberNames:L.memberNames,
-      people:L.people,appeals:{},teams:[],stickers:L.stickers,rules:[],owner:S.me,
+      people:L.people,appeals:{},teams:[],stickers:L.stickers,rules:[],owner:S.me,waGroup:L.waGroup||'',
       createdAt:Date.now(),updatedAt:Date.now()
     });
     return fbDb.collection('leagues').doc(L.id).set(docData).then(function(){
@@ -2176,6 +2663,77 @@ function val(sel){ var e=$(sel); return e?String(e.value||'').trim():''; }
 function showErr(sel){ var e=$(sel); if(e) e.hidden=false; }
 function mutedMe(){ if(league().muted.indexOf(S.me)<0) return false; toast('An admin muted you. You can still react and vote.'); return true; }
 var ACT={
+
+  crpick:function(el){ var k=el.getAttribute('data-k'), v=el.getAttribute('data-v'), inp=$('#cr-'+k); if(!inp) return; var on=inp.value!==v; inp.value=on?v:'';
+    [].forEach.call(el.parentNode.querySelectorAll('button'),function(b){ b.setAttribute('aria-pressed',String(on&&b===el)); }); },
+  credit:function(){ openSheet({t:'cricket',first:false}); },
+  crlater:function(){ U.sheet=null; if(fbDb&&S.me) fbDb.collection('playerProfiles').doc(S.me).set({name:nameOf(S.me),norm:normName(nameOf(S.me)),skipped:true,updatedAt:Date.now()},{merge:true}).catch(function(){}); render(true); },
+  crsave:function(){ if(!fbDb||!S.me) return; var g=function(k){ var e=$('#cr-'+k); return e?e.value:''; }, del=firebase.firestore.FieldValue.delete();
+    var age=parseInt(g('age'),10), d={name:nameOf(S.me),norm:normName(nameOf(S.me)),uid:S.me,role:g('role'),bat:g('bat'),pos:g('pos'),bowl:g('bowl'),build:g('build'),field:g('field'),strength:g('strength').slice(0,40),skipped:false,updatedAt:Date.now()};
+    d.age=(age>=5&&age<=99)?age:del; var j=parseInt(g('jersey'),10); d.jersey=(j>=0&&j<=999)?j:del;
+    var cr={role:d.role,bat:d.bat,pos:d.pos,bowl:d.bowl,build:d.build,field:d.field,strength:d.strength}; if(typeof d.age==='number') cr.age=d.age; if(typeof d.jersey==='number') cr.jersey=d.jersey;
+    U.sheet=null;
+    Promise.all([fbDb.collection('playerProfiles').doc(S.me).set(d,{merge:true}),fbDb.collection('users').doc(S.me).set({cricket:cr,updatedAt:Date.now()},{merge:true})]).then(function(){ toast('Cricket profile saved'); },function(e){ console.warn(e); toast('Could not save profile'); });
+    render(true); },
+  pickplayer:function(el){ var sc=el.getAttribute('data-s'), k=el.getAttribute('data-k'), l=pickedList(sc), i=l.indexOf(k); if(i>=0) l.splice(i,1); else l.push(k); el.setAttribute('aria-pressed',String(i<0)); },
+  tsettings:function(){ if(isAdmin()) openSheet({t:'tsettings'}); },
+  limpick:function(el){ var v=el.getAttribute('data-v'), inp=$('#ts-limit'); if(inp) inp.value=v; [].forEach.call(el.parentNode.querySelectorAll('button'),function(b){ b.setAttribute('aria-pressed',String(b===el)); }); },
+  tsettingssave:function(){ var L=league(); if(!isAdmin()) return; var name=val('#ts-name'); if(name) L.name=name.slice(0,40);
+    L.format=val('#ts-format')||'open'; L.teamLimit=Math.min(20,Math.max(2,parseInt(val('#ts-limit'),10)||20)); if(L.format==='single') L.teamLimit=2; L.groupCount=parseInt(val('#ts-groups'),10)===4?4:2;
+    if(L.format==='groups') assignGroups(L,false);
+    CLOUD.saveLeague(L,{name:L.name,format:L.format,teamLimit:L.teamLimit,groupCount:L.groupCount,groups:L.groups||{}}); U.sheet=null; render(true); toast('Tournament settings saved'); },
+  bulkteams:function(){ if(isAdmin()) openSheet({t:'bulkteams'}); },
+  bulkgo:function(){ var L=league(); if(!isAdmin()) return; var names=cleanSquadList(val('#bulk-teams')).map(function(n){ return n.slice(0,30); }); if(!names.length){ showErr('#bulk-err'); return; }
+    var lim=fmtOf(L)==='single'?2:teamLimitOf(L), r=addTeamsBulk(L,names); CLOUD.saveLeague(L,{teams:L.teams,groups:L.groups||{}}); U.sheet=null; render(true); toast(r.added+' team'+(r.added===1?'':'s')+' added'+(r.skipped?' · '+r.skipped+' over the '+lim+'-team limit left out':'')); },
+  groups:function(){ var L=league(); if(!isAdmin()) return; assignGroups(L,false); openSheet({t:'groups'}); },
+  shufflegroups:function(){ var L=league(); if(!isAdmin()) return; assignGroups(L,true); CLOUD.saveLeague(L,{groups:L.groups}); render(true); toast('Groups shuffled'); },
+  genfix:function(){ var L=league(); if(!isAdmin()) return; if(L.matches.some(function(m){ return m.stage; })){ toast('Fixtures already generated'); return; }
+    if(L.teams.length<2){ toast('Add at least 2 teams'); return; }
+    var fx=buildFixtures(L); fx.forEach(function(m){ L.matches.push(m); });
+    saveMatchesBatch(L,fx).then(function(){ return CLOUD.saveLeague(L,{groups:L.groups||{},koByes:L.koByes||[],koSize:L.koSize||0}); }).then(function(){ toast(fx.length+' fixtures generated'); },function(e){ toast('Could not save fixtures'); }); render(true); },
+  genko:function(){ var L=league(); if(!isAdmin()||!groupDone(L)) return; generateKnockouts(L).then(function(){ toast('Knockouts generated'); render(true); },function(e){ toast(e.message||'Could not generate knockouts'); }); },
+  nextround:function(){ var L=league(), plan=isAdmin()&&nextRoundPlan(L); if(!plan) return; createKoRound(L,plan.stage,plan.teams).then(function(){ toast(stageLabel({stage:plan.stage})+' created'); render(true); }); },
+  kotie:function(el){ if(isAdmin()) openSheet({t:'kotie',m:el.getAttribute('data-m')}); },
+  kotiego:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')); if(!m||!isAdmin()) return; m.koWinner=el.getAttribute('data-v'); CLOUD.saveMatch(L,m); U.sheet=null; render(true); recordTitles(L); },
+  mfilter:function(el){ U.mfilter=el.getAttribute('data-v'); render(true); },
+  wafixtures:function(){ var L=league(); if(L) openWhatsApp(fixturesText(L)); },
+  sponadd:function(){ if(isAdmin()) openSheet({t:'sponsor',i:-1}); },
+  sponedit:function(el){ if(isAdmin()) openSheet({t:'sponsor',i:+el.getAttribute('data-v')}); },
+  spongo:function(el){ var L=league(); if(!isAdmin()) return; var i=+el.getAttribute('data-v'), name=val('#sp-name'); if(!name){ showErr('#sp-err'); return; }
+    L.tournamentSponsors=(L.tournamentSponsors||[]).slice(); var sp={name:name.slice(0,40),tier:val('#sp-tier')||'Sponsor',note:val('#sp-note').slice(0,60)};
+    if(i>=0&&L.tournamentSponsors[i]) L.tournamentSponsors[i]=sp; else L.tournamentSponsors.push(sp);
+    CLOUD.saveLeague(L,{tournamentSponsors:L.tournamentSponsors}); U.sheet=null; render(true); toast('Sponsor saved'); },
+  spondel:function(el){ var L=league(); if(!isAdmin()) return; var i=+el.getAttribute('data-v'); L.tournamentSponsors=(L.tournamentSponsors||[]).filter(function(x,k){ return k!==i; });
+    CLOUD.saveLeague(L,{tournamentSponsors:L.tournamentSponsors}); U.sheet=null; render(true); toast('Sponsor removed'); },
+  xisheet:function(el){ if(!isAdmin()) return; U.xi={}; U.picked={}; openSheet({t:'xi',m:el.getAttribute('data-m')}); },
+  xitoggle:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')), tid=el.getAttribute('data-t'), p=el.getAttribute('data-p'); if(!m) return; var sel=xiSel(L,m,tid), i=sel.indexOf(p); if(i>=0) sel.splice(i,1); else sel.push(p); render(true); },
+  xiall:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')), tid=el.getAttribute('data-t'); if(!m) return; U.xi=U.xi||{}; U.xi[tid]=teamOf(L,tid).players.slice(); render(true); },
+  xilast:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')), tid=el.getAttribute('data-t'); if(!m) return; var x=lastXI(L,tid,m.id); if(x){ U.xi=U.xi||{}; U.xi[tid]=x.slice(); } render(true); },
+  xisave:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')); if(!m||!isAdmin()) return; m.xi=m.xi||{}; var changed=false;
+    [m.a,m.b].forEach(function(tid){ var t=teamOf(L,tid), adds=pickedEntries('xi-'+tid);
+      adds.forEach(function(e){ if(t.players.map(nameOf).map(normName).indexOf(normName(e.name))>=0) return; var id=newId('u'); S.people[id]={name:e.name}; L.people[id]={name:e.name,prof:e.prof}; t.players.push(id); xiSel(L,m,tid).push(id); changed=true; });
+      var sel=xiSel(L,m,tid); if(sel.length<2) sel=t.players.slice(); m.xi[tid]=sel; });
+    if(changed) CLOUD.saveLeague(L,{teams:L.teams,people:L.people});
+    CLOUD.saveMatch(L,m); U.xi={}; U.picked={}; U.sheet=null; render(true); toast('Playing XI saved'); },
+  teamedit:function(el){ if(isAdmin()){ U.picked={}; openSheet({t:'teamedit',t2:el.getAttribute('data-t')}); } },
+  teameditgo:function(el){ var L=league(), t=teamOf(L,el.getAttribute('data-t')); if(!t||!isAdmin()) return;
+    var ents=pickedEntries('edit-'+t.id).concat(cleanSquadList(val('#edit-players')).map(function(n){ var ex=findProfileByName(n); return {name:n,prof:ex?ex.id:null}; }));
+    var have=t.players.map(nameOf).map(normName), added=0;
+    ents.forEach(function(e){ if(have.indexOf(normName(e.name))>=0) return; have.push(normName(e.name)); var id=newId('u'); S.people[id]={name:e.name}; L.people[id]={name:e.name}; if(e.prof) L.people[id].prof=e.prof; t.players.push(id); added++; });
+    CLOUD.saveLeague(L,{teams:L.teams,people:L.people}); U.picked={}; U.sheet=null; render(true); toast(added+' player'+(added===1?'':'s')+' added to '+t.name); },
+  prof:function(el){ U.profView='all'; openSheet({t:'profile',p:el.getAttribute('data-p')}); },
+  profview:function(el){ U.profView=el.getAttribute('data-v'); render(true); },
+  trumpstart:function(){ var L=league(), cards=cardPlayers(L); if(cards.length<4){ toast('Cricket Cards unlocks once 4 players have locked match stats'); return; }
+    var sh2=shuffleArr(cards), rounds=[], half=Math.floor(sh2.length/2); for(var i=0;i<half;i++) rounds.push([sh2[i],sh2[half+i]]);
+    U.trump={rounds:rounds,round:0,you:0,rival:0,ties:0,reveal:false,done:false}; openSheet({t:'trump'}); },
+  trumppick:function(el){ var T=U.trump; if(!T||T.reveal) return; var k=el.getAttribute('data-v'), rd=T.rounds[T.round], a=rd[0][k], b=rd[1][k];
+    T.reveal=true; T.result=a>b?'you':b>a?'rival':'tie';
+    T.msg=T.result==='you'?'You win the round with '+rd[0].name+'!':T.result==='rival'?'Rival takes the round with '+rd[1].name+'.':'Tied round.';
+    if(T.result==='you'){ T.you++; SFX.play('cheer'); } else if(T.result==='rival') T.rival++; else T.ties++;
+    render(true); },
+  trumpnext:function(){ var T=U.trump; if(!T) return; if(T.round+1<T.rounds.length){ T.round++; T.reveal=false; } else { T.done=true; if(T.you>T.rival) SFX.play('cheer'); } render(true); },
+  trumpshare:function(){ var L=league(), T=U.trump; if(!T) return; var best=T.rounds.map(function(r){ return r[0]; }).sort(function(a,b){ return b.r-a.r; })[0];
+    openWhatsApp('🃏 *Cricket Cards* · '+L.name+'\n'+(T.you>T.rival?'I won the card battle! 🏆':T.you<T.rival?'The rival won this card battle. Rematch soon!':'Card battle ended in a tie!')+'\nScore: Me '+T.you+' · Rival '+T.rival+(T.ties?' · '+T.ties+' tied':'')+(best?'\n⭐ My top card: '+best.name+' ('+best.r+' runs, '+best.w+' wkts)':'')+'\n\nSilly Point'); },
   signin:function(el){ var p=el.getAttribute('data-v')==='apple'?'apple':'google'; if(U.authBusy) return; U.authErr='';
     U.authBusy=p; render(true);
     AUTH.signIn(p).then(function(user){ U.authBusy=null; if(user&&!user.name) openSheet({t:'signin',p:p,user:user}); else render(false); },
@@ -2225,7 +2783,7 @@ var ACT={
   squadclean:function(){ var f=$('#team-players'); if(!f) return; var n=cleanSquadList(f.value); f.value=n.join('\n'); toast(n.length?plural(n.length,'player')+' found':'Paste the list first'); },
   sharesquad:function(el){ var L=league(), t=teamOf(L,el.getAttribute('data-t')); if(t) openWhatsApp(squadText(L,t)); },
   washare:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')); if(!m) return; var k=el.getAttribute('data-k'); openWhatsApp(k==='start'?startText(L,m):k==='live'?liveText(L,m):matchShareText(L,m)); if(U.sheet&&(U.sheet.t==='lockedshare'||U.sheet.t==='startshare')){ U.sheet=null; render(true); } },
-  watable:function(){ var L=league(); if(L) openWhatsApp(tableText(L)); },
+  watable:function(){ var L=league(); if(!L) return; var tt=tournamentTableText(L); openWhatsApp(tt||(tableText(L)+sponsorLine(L))); },
   wapost:function(el){ var L=league(), p=postById(el.getAttribute('data-id')); if(!p) return; U.sheet=null; render(true); openWhatsApp(postText(L,p)); },
   wagroup:function(){ var L=league(); if(L) openWhatsAppGroup(L.waGroup); },
   wagroupedit:function(){ if(isAdmin()) openSheet({t:'wagroup'}); },
@@ -2254,7 +2812,7 @@ var ACT={
   join:function(el){ var c=val('#join-code'); if(!c){ showErr('#join-err'); return; }
     if(el) el.disabled=true;
     CLOUD.joinLeagueByCode(extractCode(c)).then(function(res){
-      S.leagueId=res.leagueId; U.sheet=null; U.tab='matches'; U.match=null; U.adf='all'; nav(); toast('Joined '+res.leagueName);
+      S.leagueId=res.leagueId; U.sheet=null; U.tab='matches'; U.match=null; U.adf='all'; nav(); toast('Joined '+res.leagueName); setTimeout(maybeAskCricket, 350);
     },function(){ if(el) el.disabled=false; showErr('#join-err'); }); },
   leaguenew:function(el){ var name=val('#lg-name'); if(!name){ showErr('#lg-err'); return; }
     var ov=Math.min(50,Math.max(1,parseInt(val('#lg-overs'),10)||8)), sz=Math.min(11,Math.max(2,parseInt(val('#lg-size'),10)||8)), code='SP';
@@ -2263,7 +2821,7 @@ var ACT={
     var L={id:newId('l'),name:name.slice(0,40),place:val('#lg-place').slice(0,30)||'Home ground',overs:ov,size:sz,ball:val('#lg-ball')||'Tennis ball',waGroup:normGroup(val('#lg-wa')),code:code,sample:false,roast:'spicy',noRoast:[],muted:[],roles:roles,members:[S.me],memberNames:memberNames,people:people,appeals:{},teams:[],matches:[],posts:[],ads:[],stickers:defaultPack(),rules:[],owner:S.me};
     if(el) el.disabled=true;
     CLOUD.createLeague(L).then(function(){
-      S.leagueId=L.id; U.sheet=null; U.tab='league'; U.match=null; U.adf='all'; nav(); toast('League started! Share code '+code);
+      S.leagueId=L.id; U.sheet=null; U.tab='league'; U.match=null; U.adf='all'; nav(); toast('League started! Share code '+code); setTimeout(maybeAskCricket, 350);
     },function(err){ if(el) el.disabled=false; toast('Could not create league: '+(err&&err.message||'')); }); },
   pick:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')), v=el.getAttribute('data-v'); if(!m||(m.status!=='upcoming'&&m.status!=='live')) return; if(m.picks[S.me]===v) delete m.picks[S.me]; else m.picks[S.me]=v; CLOUD.saveMatch(L,m,{picks:m.picks}); render(true); },
   react:function(el){ var L=league(), p=postById(el.getAttribute('data-id')); if(!p) return; toggleIn(p.re,el.getAttribute('data-e'),S.me); CLOUD.savePost(L,p,{re:p.re}); render(true); },
@@ -2324,13 +2882,17 @@ var ACT={
     var m={id:newId('m'),a:a,b:b,overs:Math.min(50,Math.max(1,parseInt(val('#sch-overs'),10)||L.overs)),at:t,venue:val('#sch-venue').slice(0,30),status:'upcoming',toss:null,inn:[],potm:null,lock:null,audit:[],picks:{},fan:{},stick:{},ytUrl:val('#sch-yt').slice(0,200),ytId:ytIdOf(val('#sch-yt'))};
     L.matches.push(m); CLOUD.saveMatch(L,m); U.sheet=null; U.tab='matches'; U.match=null; nav(); toast('Match scheduled'); },
   teamnew:function(){ if(isAdmin()) openSheet({t:'team'}); },
-  teamgo:function(){ var L=league(), name=val('#team-name'), seen={}, names=cleanSquadList(val('#team-players')).slice(0,11);
+  teamgo:function(){ var L=league(), name=val('#team-name'), seen={}, names=cleanSquadList(val('#team-players'));
+    var picked=pickedEntries('team'), pk={}; picked.forEach(function(e){ pk[normName(e.name)]=e; });
+    names=picked.map(function(e){ return e.name; }).concat(names.filter(function(n){ return !pk[normName(n)]; })).slice(0,15);
     if(!isAdmin()) return; if(!name||names.length<2){ showErr('#team-err'); return; }
+    if((L.teamLimit||fmtOf(L)!=='open')&&L.teams.length>=(fmtOf(L)==='single'?2:teamLimitOf(L))){ toast('This tournament is limited to '+(fmtOf(L)==='single'?2:teamLimitOf(L))+' teams'); return; }
     var short=(val('#team-short')||name.split(/\s+/).map(function(w){ return w.charAt(0); }).join('')).toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,3)||'T'+(L.teams.length+1);
     L.people=L.people||{};
-    var players=names.map(function(n){ var id=newId('u'); S.people[id]={name:n}; L.people[id]={name:n}; return id; });
-    L.teams.push({id:newId('t'),name:name.slice(0,30),short:short,color:TEAMCOL[L.teams.length%TEAMCOL.length],players:players});
-    CLOUD.saveLeague(L,{teams:L.teams,people:L.people}); U.sheet=null; render(true); toast(name+' added'); },
+    var players=names.map(function(n){ var id=newId('u'), e=pk[normName(n)], muid=e?null:memberUidByName(L,n), ex=(e||muid)?null:findProfileByName(n); S.people[id]={name:n}; L.people[id]={name:n}; if(e) L.people[id].prof=e.prof; else if(muid) L.people[id].prof=muid; else if(ex) L.people[id].prof=ex.id; return id; });
+    U.picked={};
+    L.teams.push({id:newId('t'),name:name.slice(0,30),short:short,color:TEAMCOL[L.teams.length%TEAMCOL.length],players:players}); if(fmtOf(L)==='groups') assignGroups(L,false);
+    CLOUD.saveLeague(L,{teams:L.teams,people:L.people,groups:L.groups||{}}); U.sheet=null; render(true); toast(name+' added'); },
   toss:function(el){ if(isAdmin()) openSheet({t:'toss',m:el.getAttribute('data-m')}); },
   tossgo:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')); if(!m||!isAdmin()||m.status!=='upcoming') return;
     var w=val('#toss-w'), c=val('#toss-c'), other=w===m.a?m.b:m.a, bat=c==='bat'?w:other;
@@ -2359,7 +2921,7 @@ var ACT={
     var again=m.audit.some(function(a){ return /^Result locked/.test(a.what); });
     m.potm=val('#potm')||null; m.status='final'; m.lock={by:S.me,at:Date.now()}; m.audit.push({at:Date.now(),by:S.me,what:again?'Result locked again':'Result locked'});
     var sysP={id:newId('p'),by:S.me,at:Date.now(),m:m.id,text:'Result locked: '+res.text+'. Let the banter begin.',re:{},reports:[],gone:false,poll:null,sys:true};
-    L.posts.push(sysP); CLOUD.saveMatch(L,m); CLOUD.savePost(L,sysP);
+    L.posts.push(sysP); CLOUD.saveMatch(L,m); CLOUD.savePost(L,sysP); recordCareer(L,m);
     U.scoring=false; U.mtab='card'; U.inn=0; render(); U.sheet={t:'lockedshare',m:m.id}; render(true); toast('Result locked'); },
   reopen:function(el){ if(isAdmin()) openSheet({t:'reopen',m:el.getAttribute('data-m')}); },
   reopengo:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')), why=val('#reopen-why'); if(!m||!isAdmin()||m.status!=='final') return; if(!why){ showErr('#reopen-err'); return; }
@@ -2413,6 +2975,7 @@ document.addEventListener('click',function(e){
 document.addEventListener('input',function(e){
   var t=e.target;
   if(t.id==='team-name'||t.id==='team-short'){ drawShortChips(); return; }
+  if(t.getAttribute&&t.getAttribute('data-pickq')){ var scq=t.getAttribute('data-pickq'); U.pickQ=U.pickQ||{}; U.pickQ[scq]=t.value; var pos=t.selectionStart; render(true); var n2=$('#pick-q-'+scq); if(n2){ n2.focus(); try{ n2.setSelectionRange(pos,pos); }catch(e){} } return; }
   if(t.id==='chirp-in'){ U.draft=t.value; var n=$('#chirp-n'); if(n) n.textContent=t.value.length+'/200'; var er=$('#chirp-err'); if(er) er.hidden=true; return; }
   if(t.id==='stk-cap'){ U.stkCap=t.value; return; }
   var k=t.getAttribute&&t.getAttribute('data-i'); if(k){ U.ad[k]=t.value; var p=$('#ad-prev'); if(p) p.innerHTML=board(prevAd(),{preview:true}); }
@@ -2429,6 +2992,7 @@ document.addEventListener('change',function(e){
   if(c==='stickers'){ U.stickers=t.checked; render(true); }
   else if(c==='role'&&isAdmin()){ var pid=t.getAttribute('data-p'); if(t.value==='member') delete L.roles[pid]; else L.roles[pid]=t.value; save(); toast(nameOf(pid)+' is now '+(t.value==='admin'?'an admin':'a '+t.value)); }
   else if(c==='sound'){ setSound(t.checked); if(t.checked) SFX.play('tap'); render(true); }
+  else if(c==='teamgroup'&&isAdmin()){ L.groups=L.groups||{}; L.groups[t.getAttribute('data-t')]=t.value; CLOUD.saveLeague(L,{groups:L.groups}); }
   else if(c==='noroast'){ var i=L.noRoast.indexOf(S.me); if(t.checked&&i<0) L.noRoast.push(S.me); if(!t.checked&&i>=0) L.noRoast.splice(i,1); CLOUD.saveLeague(L,{noRoast:L.noRoast}); }
   else if(c==='adtone'){ U.ad.tone=t.value; var p=$('#ad-prev'); if(p) p.innerHTML=board(prevAd(),{preview:true}); }
   else if(c==='adlogo'){ var file=t.files&&t.files[0]; if(!file||!/^image\//.test(file.type)) return;

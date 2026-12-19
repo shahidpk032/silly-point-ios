@@ -1,6 +1,6 @@
 {
   "name": "silly-point-app",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "private": true,
   "description": "Silly Point: local cricket league app. One-file web app in www/, wrapped with Capacitor for Android and iPhone.",
   "scripts": {
