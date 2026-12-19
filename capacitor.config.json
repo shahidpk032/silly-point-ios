@@ -1,0 +1,12 @@
+{
+  "appId": "com.sillypoint.app",
+  "appName": "Silly Point",
+  "webDir": "www",
+  "backgroundColor": "#F8EED8",
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css",
+      "style": "LIGHT"
+    }
+  }
+}
