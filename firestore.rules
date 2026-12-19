@@ -59,6 +59,16 @@ service cloud.firestore {
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['picks', 'fan', 'stick', 'updatedAt']));
       }
 
+      match /matches/{matchId}/gallery/{reactionId} {
+        allow read: if isLeagueMember(leagueId);
+        allow create: if isLeagueMember(leagueId)
+          && request.resource.data.keys().hasOnly(['by', 'e', 'at'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.e in ['🔥', '🏏', '💥', '👏', '😱', '😂']
+          && request.resource.data.at is number;
+        allow update, delete: if false;
+      }
+
       match /posts/{postId} {
         allow read: if isLeagueMember(leagueId);
         allow create: if isLeagueMember(leagueId)

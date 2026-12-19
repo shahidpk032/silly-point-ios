@@ -499,6 +499,12 @@ button.sb-score{cursor:pointer;border-bottom:2px dotted rgba(251,243,227,.55)}
 .role-pill{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;background:#03301A;color:#CDEA26;flex-shrink:0}
 .role-pill.member{background:#EFE1C6;color:#03301A}
 .role-pill.sponsor{background:#D9F07A;color:#03301A}
+.snd-off{opacity:.7}
+.ytbox{position:relative;width:100%;padding-top:56.25%;background:#03301A;border-radius:10px;overflow:hidden}
+.ytbox iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.gal{position:relative}
+.gal-fly{position:absolute;bottom:0;font-size:26px;pointer-events:none;animation:galfly 1.8s ease-out forwards;z-index:3}
+@keyframes galfly{0%{transform:translateY(0) scale(.6);opacity:0}15%{opacity:1}100%{transform:translateY(-150px) scale(1.25);opacity:0}}
 </style>
 
 <div class="app">
@@ -891,9 +897,9 @@ function board(ad,o){
 function predictBox(L,m){
   var mine=m.picks[S.me], A=teamOf(L,m.a), B=teamOf(L,m.b), na=0, nb=0;
   Object.keys(m.picks).forEach(function(k){ if(m.picks[k]===m.a) na++; else nb++; });
-  var tot=na+nb, pa=tot?Math.round(na/tot*100):50, open=m.status==='upcoming', btns='';
+  var tot=na+nb, pa=tot?Math.round(na/tot*100):50, open=m.status==='upcoming'||m.status==='live', btns='';
   [A,B].forEach(function(t){ btns+='<button class="pk'+(mine===t.id?' on':'')+'" data-a="pick" data-m="'+m.id+'" data-v="'+t.id+'" aria-pressed="'+(mine===t.id)+'" aria-label="Predict '+esc(t.name)+'"'+(open?'':' disabled')+'>'+esc(t.short)+'</button>'; });
-  return '<div><div class="pk-row"><span class="t-lm">'+(open?'Who wins?':'Calls are closed')+'</span><div class="pk-btns">'+btns+'</div></div>'+
+  return '<div><div class="pk-row"><span class="t-lm">'+(m.status==='live'?"Who\'s winning?":open?'Who wins?':'Calls are closed')+'</span><div class="pk-btns">'+btns+'</div></div>'+
     '<div class="pk-bar" role="img" aria-label="'+pa+' percent say '+esc(A.short)+'"><i style="width:'+pa+'%"></i></div>'+
     '<div class="pk-lab"><span>'+(tot?pa+'% say '+esc(A.short):'No calls yet')+'</span><span class="mu">'+plural(tot,'vote')+'</span></div></div>';
 }
@@ -910,7 +916,7 @@ function introHTML(){
 function liveCard(m){
   var L=league(), st=innings(L,m), res=resultOf(L,m,st), six=adAt(L,'six');
   return '<div class="grp"><button class="plain" data-a="open" data-m="'+m.id+'" aria-label="Open the live match">'+sb(L,m,st,res)+'</button>'+(six?board(six,{slim:true}):'')+
-    strip(L,m,isAdmin()?'<button class="btn off sm" data-a="score" data-m="'+m.id+'">Score</button>':'<button class="btn ban sm" data-a="open" data-m="'+m.id+'" data-t="banter">Chirp</button>')+'</div>';
+    (m.ytId?'<div class="row">'+ytBadge(m)+'</div>':'')+strip(L,m,isAdmin()?'<button class="btn off sm" data-a="score" data-m="'+m.id+'">Score</button>':'<button class="btn ban sm" data-a="open" data-m="'+m.id+'" data-t="banter">Chirp</button>')+'</div>';
 }
 function resultCard(m){
   var L=league(), st=innings(L,m), res=resultOf(L,m,st)||{text:'Result',win:null};
@@ -920,13 +926,29 @@ function resultCard(m){
 }
 function upCard(m){
   var L=league(), A=teamOf(L,m.a), B=teamOf(L,m.b);
-  return '<article class="card up"><div class="up-h"><button class="up-t" data-a="open" data-m="'+m.id+'">'+esc(A.name)+' v '+esc(B.name)+'</button><span class="rc-when">'+esc(when(m.at))+(m.venue?', '+esc(m.venue):'')+'</span></div>'+predictBox(L,m)+
+  return '<article class="card up"><div class="up-h"><button class="up-t" data-a="open" data-m="'+m.id+'">'+esc(A.name)+' v '+esc(B.name)+'</button><span class="rc-when">'+esc(when(m.at))+(m.venue?', '+esc(m.venue):'')+'</span>'+ytBadge(m)+'</div>'+predictBox(L,m)+
     (isAdmin()?'<div><button class="btn off sm" data-a="toss" data-m="'+m.id+'">Start this match</button></div>':'')+'</article>';
 }
 function emptyLeague(L){
   var has=L.teams.length?'has one team so far':'has no teams yet';
-  if(isAdmin()) return '<div>'+bigBtn('Add a team','data-a="teamnew"')+'</div><div class="note"><b>'+esc(L.name)+' '+has+'.</b> Add two teams, then schedule and score your first match.</div>';
-  return '<div class="note"><b>'+esc(L.name)+' '+has+'.</b> Switch to Admin at the top to add teams and score a match.</div>';
+  if(isAdmin()) return setupChecklist(L);
+  return '<div class="note"><b>'+esc(L.name)+' '+has+'.</b> The league admin adds the teams and scores the matches. Share the invite code so friends can join.</div>'+setupChecklist(L);
+}
+/* Guided 1-2-3 setup for a new league, built from the existing list, li and button styles. */
+function setupChecklist(L){
+  var admin=isAdmin(), nt=L.teams.length, started=L.matches.some(function(m){ return m.status!=='upcoming'; }), shared=!!(S.ui.shared&&S.ui.shared[L.id]);
+  var steps=[
+    {done:nt>=2, t:'Add 2 teams', d:nt>=2?'Both squads are in.':nt===1?'1 team added. Add one more.':'Type or paste the player names, separated by commas.',
+     btn:admin&&nt<2?'<button class="btn off sm" data-a="teamnew">Add a team</button>':''},
+    {done:started, t:'Start a live match', d:started?'The first match is under way.':nt<2?'Available once there are two teams.':'Pick the two teams and who bats first, then score.',
+     btn:admin&&!started&&nt>=2?'<button class="btn off sm" data-a="schedule">Start a match</button>':''},
+    {done:shared, t:'Share the invite code on WhatsApp', d:'Friends join '+esc(L.name)+' with code '+esc(L.code)+'.',
+     btn:'<button class="btn sm" data-a="shareinvite">Share on WhatsApp</button>'}
+  ];
+  var doneN=steps.filter(function(s){ return s.done; }).length;
+  if(doneN===steps.length) return '';
+  return '<section class="sect">'+sh('Get your league going',doneN+' of 3 done')+'<div class="list">'+steps.map(function(s,i){
+    return '<div class="li st"><span class="tg" aria-hidden="true">'+(s.done?'✓':(i+1))+'</span><div class="grow"><p class="li-t">'+s.t+'</p><p class="li-d">'+s.d+'</p></div>'+(s.done?'<span class="tagg g">Done</span>':s.btn)+'</div>'; }).join('')+'</div></section>';
 }
 /* The one lime button on the home screen: the next thing this person can do. */
 function homeBtn(L,live,up){
@@ -944,6 +966,7 @@ function vMatches(){
   var live=L.matches.filter(function(m){ return m.status==='live'; }), fin=L.matches.filter(function(m){ return m.status==='final'; }).sort(function(a,b){ return b.at-a.at; }),
       up=L.matches.filter(function(m){ return m.status==='upcoming'; }).sort(function(a,b){ return a.at-b.at; });
   out+='<div>'+homeBtn(L,live,up)+'</div>'+(S.ui.intro?introHTML():'');
+  if(!L.matches.some(function(m){ return m.status!=='upcoming'; })||(!(S.ui.shared&&S.ui.shared[L.id])&&L.members.length<2)) out+=setupChecklist(L);
   if(live.length) out+='<section class="sect">'+sh('Live now',live[0].venue||L.place)+live.map(liveCard).join('')+'</section>';
   if(fin.length) out+='<section class="sect">'+sh('Recent matches',plural(fin.length,'locked result'))+fin.map(resultCard).join('')+'</section>';
   out+='<section class="sect">'+sh('Coming up',up.length?plural(up.length,'fixture'):'')+(up.length?up.map(upCard).join(''):'<p class="sub">Nothing scheduled.</p>')+
@@ -1071,7 +1094,7 @@ function roastTab(L,m,st,res){
   if(res&&n){ var right=0, mine=m.picks[S.me]; Object.keys(m.picks).forEach(function(k){ if(res.win&&m.picks[k]===res.win) right++; });
     out+='<section class="sect">'+sh('Who called it','')+'<p class="sub">'+(res.win?right+' of '+n+' picked '+esc(teamOf(L,res.win).name)+'.':'Nobody picks a tie. All '+n+' calls were wrong.')+
       (mine?' You picked '+esc(teamOf(L,mine).short)+(res.win===mine?' and called it. 10 points.':' and missed it.'):'')+'</p></section>'; }
-  else if(m.status!=='final') out+='<section class="sect">'+sh('Who wins?','')+'<div class="card">'+predictBox(L,m)+'</div></section>';
+  else if(m.status==='upcoming') out+='<section class="sect">'+sh('Who wins?','')+'<div class="card">'+predictBox(L,m)+'</div></section>';
   return out;
 }
 function lockLine(L,m){
@@ -1085,7 +1108,7 @@ function adminBar(m,res){
   var b=m.status==='live'?'<button class="btn off" data-a="score" data-m="'+m.id+'">'+(res?'Check and lock the result':'Score this match')+'</button>':
         m.status==='final'?'<button class="btn" data-a="reopen" data-m="'+m.id+'">Reopen for a correction</button>':
         '<button class="btn off" data-a="toss" data-m="'+m.id+'">Start this match</button>';
-  return '<div>'+b+'</div>';
+  return '<div class="row">'+b+(m.status!=='final'?'<button class="btn sm" data-a="ytedit" data-m="'+m.id+'">'+(m.ytId?'Edit live stream':'Live Stream')+'</button>':'')+'<button class="btn sm" data-a="washare" data-m="'+m.id+'" data-k="'+(m.status==='upcoming'?'start':'')+'">'+(m.status==='final'?'Share result to WhatsApp':'Share to WhatsApp')+'</button></div>';
 }
 function printArea(L,m,st,res){
   if(!st.length||!st[0].started) return '';
@@ -1123,6 +1146,10 @@ function vMatch(m){
   else out+='<div class="grp"><div>'+sb(L,m,st,res,{tap:true,noover:play})+'</div>'+lockLine(L,m)+'</div>'+(play?creaseHTML(s)+overHTML(s):'');
   if(ban&&m.status!=='upcoming') out+=board(ban,{slim:true});
   if(isAdmin()) out+=adminBar(m,res);
+  if(m.status==='live') out+='<section class="sect"><div class="card">'+predictBox(L,m)+'</div>'+liveReactHTML(L,m)+'</section>';
+  if(m.status==='upcoming'&&!isAdmin()) out+='<div class="row">'+waBtn('washare',' data-m="'+m.id+'" data-k="start"','Share to WhatsApp')+'</div>';
+  if((fin||m.status==='live')&&!isAdmin()) out+='<div class="row"><button class="btn sm" data-a="sharematch" data-m="'+m.id+'">Share '+(fin?'result':'live score')+' to WhatsApp</button>'+(m.status==='live'&&st.length===1&&s&&s.done?waBtn('washare',' data-m="'+m.id+'" data-k="live"','Share innings break'):'')+'</div>';
+  out+=watchHTML(L,m)+galleryHTML(L,m);
   out+='<div class="sect g12"><div class="utabs" role="group" aria-label="Match sections">'+[['card','Scorecard'],['banter','Banter'+(nPosts?' ('+nPosts+')':'')],['roasts','Roasts and polls']].map(function(x){
     return '<button data-a="mtab" data-v="'+x[0]+'" aria-pressed="'+(U.mtab===x[0])+'">'+x[1]+'</button>'; }).join('')+'</div>'+
     (U.mtab==='banter'?matchBanter(L,m):U.mtab==='roasts'?roastTab(L,m,st,res):cardTab(L,m,st,res))+'</div>';
@@ -1161,7 +1188,7 @@ function vScore(L,m,st,res){
       '<button data-a="extra" data-m="'+m.id+'" data-x="by">Bye</button><button data-a="extra" data-m="'+m.id+'" data-x="lb">Leg bye</button><button class="un" data-a="undo" data-m="'+m.id+'" aria-label="Undo last ball">Undo</button></div>'+
       '<div class="row"><button class="btn sm" data-a="swap" data-m="'+m.id+'">Swap strike</button><span class="hint">Admins only. Every tap goes into the ball-by-ball log.</span></div>';
   }
-  return '<div class="screen">'+pbar('Scoring desk','data-a="scoreoff"','Back to the match page')+'<div>'+sb(L,m,st,res,{mini:true,noover:!res&&!s.done&&!s.need})+'</div>'+
+  return '<div class="screen">'+pbar('Scoring desk','data-a="scoreoff"','Back to the match page')+'<div class="row" style="justify-content:flex-end"><button class="btn sm" data-a="washare" data-m="'+m.id+'">Share to WhatsApp</button><button class="btn sm" data-a="ytedit" data-m="'+m.id+'">'+(m.ytId?'Edit live stream':'Live Stream')+'</button><button class="btn sm'+(soundOn()?'':' snd-off')+'" data-a="soundtoggle" aria-pressed="'+soundOn()+'">'+(soundOn()?'Sound on':'Sound off')+'</button></div><div>'+sb(L,m,st,res,{mini:true,noover:!res&&!s.done&&!s.need})+'</div>'+
     '<section class="desk" aria-label="Scoring desk, admins only">'+body+'</section>'+
     (s.started?'<section class="sect">'+sh('This innings so far','')+bookBat(L,m,i,s,true)+bookBowl(L,m,i,s,true)+oversBook(s)+'</section>':'')+'</div>';
 }
@@ -1232,7 +1259,7 @@ function leadersHTML(L){
     '<p class="sub">Worked out from locked scorecards. Nobody typed these.</p></section>';
 }
 function vTable(){
-  var L=league(), out='<div class="sh top"><div><h2>League tables</h2><p class="sub">Only locked results count.</p></div>'+stamp()+'</div>'+
+  var L=league(), out='<div class="sh top"><div><h2>League tables</h2><p class="sub">Only locked results count.</p></div>'+stamp()+'</div><div class="row">'+waBtn('watable','','Share table to WhatsApp')+'</div>'+
     '<div class="seg wide lm" role="group" aria-label="Tables">'+[['points','Points'],['bat','Batting'],['bowl','Bowling'],['loud','Loudest']].map(function(x){
       return '<button data-a="ttab" data-v="'+x[0]+'" aria-pressed="'+(U.ttab===x[0])+'">'+x[1]+'</button>'; }).join('')+'</div>';
   if(U.ttab==='bat'){
@@ -1250,7 +1277,7 @@ function vTable(){
   }
   return out+tbl(['Team','P','W','L','T','Pts','NRR'],pointsTable(L).map(function(r,i){ var n=r.p?(r.nrr>0?'+':'')+r.nrr.toFixed(2):'-';
       return '<tr'+(i===0&&r.p?' class="top"':'')+'><td><span class="rank">'+(i+1)+'</span> <b>'+esc(r.t.name)+'</b></td><td>'+r.p+'</td><td>'+r.w+'</td><td>'+r.l+'</td><td>'+r.d+'</td><td><b>'+r.pts+'</b></td><td'+(r.p?' class="'+(r.nrr>=0?'pos':'neg')+'"':'')+'>'+n+'</td></tr>'; }),'Add teams to see the table.')+
-    '<p class="sub">A win is 2 points, a tie 1. NRR is net run rate.</p>'+leadersHTML(L);
+    '<p class="sub">A win is 2 points, a tie 1. NRR is net run rate.</p>'+leadersHTML(L)+awardsHTML(L);
 }
 
 /* ---------- Sponsors ---------- */
@@ -1309,7 +1336,8 @@ function vSponsors(){
 function corrections(L){ var n=0; L.matches.forEach(function(m){ m.audit.forEach(function(a){ if(/^Reopened/.test(a.what)) n++; }); }); return n; }
 function vLeague(){
   var L=league(), out='<section class="hub" aria-label="This league"><div class="hub-top"><div><h2>'+esc(L.name)+'</h2><p class="hub-sub">'+esc(L.place)+', '+L.size+' a side, '+esc(L.ball.toLowerCase())+(L.sample?', sample league':'')+'</p></div>'+
-    '<span class="hub-code" aria-label="Join code '+esc(L.code)+'">Code '+esc(L.code)+'</span></div><div class="hub-stats"><div><b>'+L.teams.length+'</b><span>Squads</span></div><div><b>'+L.overs+'</b><span>Overs / inn</span></div><div><b>'+corrections(L)+'</b><span>Logged corrections</span></div></div></section>';
+    '<button type="button" class="hub-code" data-a="copycode" data-v="'+esc(L.code)+'" aria-label="Copy join code '+esc(L.code)+'">Code '+esc(L.code)+'</button></div>'+
+    '<div class="row"><button class="btn off sm" data-a="shareinvite">Share on WhatsApp</button><button class="btn sm" data-a="sharenative">Share invite</button>'+(L.waGroup?'<button class="btn sm" data-a="wagroup">WhatsApp Group</button>':'')+(isAdmin()?'<button class="btn sm" data-a="wagroupedit">'+(L.waGroup?'Edit group link':'Add group link')+'</button>':'')+'</div><div class="hub-stats"><div><b>'+L.teams.length+'</b><span>Squads</span></div><div><b>'+L.overs+'</b><span>Overs / inn</span></div><div><b>'+corrections(L)+'</b><span>Logged corrections</span></div></div></section>';
   if(isAdmin()){
     var pend=L.ads.filter(function(a){ return a.status==='pending'; }).length, reps=L.posts.filter(function(p){ return !p.gone&&p.reports.length; }),
         toLock=L.matches.filter(function(m){ return m.status==='live'&&resultOf(L,m,innings(L,m)); }), rows='';
@@ -1327,7 +1355,7 @@ function vLeague(){
   var adm=Object.keys(L.roles).filter(function(p){ return L.roles[p]==='admin'; }); if((isAdmin()||L.owner===S.me)&&adm.indexOf(S.me)<0) adm.unshift(S.me);
   out+='<section class="sect">'+sh('Official scorers and admins','')+'<div class="list">'+(adm.length?adm.map(function(p){ return '<div class="li"><span class="grow li-t">'+esc(nameOf(p))+'</span><span class="tagg g">Admin</span></div>'; }).join(''):'<div class="li"><span class="grow sub">No admin yet.</span></div>')+'</div>'+
     '<p class="sub">They score every ball, lock results and approve sponsor boards.</p></section>';
-  out+='<section class="sect">'+sh('Squads',L.teams.length?plural(L.teams.length,'team'):'')+'<div class="list">'+(L.teams.length?L.teams.map(function(t){ return '<div class="li st"><span class="tg">'+esc(t.short)+'</span><div class="grow"><p class="li-t">'+esc(t.name)+'</p><p class="li-d">'+esc(t.players.map(nameOf).join(', '))+'</p></div></div>'; }).join(''):'<div class="li"><span class="grow sub">No teams yet.</span></div>')+'</div>'+
+  out+='<section class="sect">'+sh('Squads',L.teams.length?plural(L.teams.length,'team'):'')+'<div class="list">'+(L.teams.length?L.teams.map(function(t){ return '<div class="li st"><span class="tg">'+esc(t.short)+'</span><div class="grow"><p class="li-t">'+esc(t.name)+'</p><p class="li-d">'+esc(t.players.map(nameOf).join(', '))+'</p></div>'+(t.players.length?'<button class="btn sm" data-a="sharesquad" data-t="'+t.id+'">Share squad</button>':'')+'</div>'; }).join(''):'<div class="li"><span class="grow sub">No teams yet.</span></div>')+'</div>'+
     (isAdmin()?'<div class="row"><button class="btn off sm" data-a="schedule"'+(L.teams.length<2?' disabled':'')+'>Schedule a match</button><button class="btn sm" data-a="teamnew">Add a team</button></div>':'')+'</section>';
   if(isAdmin()){
     out+='<section class="sect">'+sh('Automatic roasts','')+'<div class="seg wide lm" role="group" aria-label="Roast level">'+[['spicy','Spicy'],['gentle','Praise only'],['off','Off']].map(function(x){ return '<button data-a="roast" data-v="'+x[0]+'" aria-pressed="'+(L.roast===x[0])+'">'+x[1]+'</button>'; }).join('')+'</div>'+
@@ -1335,12 +1363,13 @@ function vLeague(){
     var ppl=L.members.filter(function(p){ return p!==S.me; }), show=U.allPeople?ppl:ppl.slice(0,6);
     out+='<section class="sect">'+sh('People and roles',plural(ppl.length,'member'))+'<div class="list">'+(show.length?show.map(function(p){ var r=L.roles[p]||'member', mu=L.muted.indexOf(p)>=0;
       return '<div class="li"><span class="grow">'+esc(nameOf(p))+(mu?' <span class="chip no">muted</span>':'')+'</span><label class="sr" for="role-'+p+'">Role for '+esc(nameOf(p))+'</label><select id="role-'+p+'" data-c="role" data-p="'+p+'">'+['member','sponsor','admin'].map(function(v){ return '<option value="'+v+'"'+(r===v?' selected':'')+'>'+cap(v)+'</option>'; }).join('')+'</select>'+
-        '<button class="btn sm" data-a="mute" data-p="'+p+'">'+(mu?'Unmute':'Mute')+'</button></div>'; }).join(''):'<div class="li"><span class="grow sub">Nobody has joined yet. Share the join code.</span></div>')+'</div>'+
+        '<button class="btn sm" data-a="mute" data-p="'+p+'">'+(mu?'Unmute':'Mute')+'</button></div>'; }).join(''):'<div class="li"><span class="grow sub">Nobody has joined yet. Share the join code.</span></div>')+'</div><div class="row">'+waBtn('shareinvite','','Share invite to WhatsApp')+'</div>'+
       (ppl.length>6&&!U.allPeople?'<div><button class="btn sm" data-a="allpeople">Show all '+ppl.length+'</button></div>':'')+'</section>';
   }
   var au=S.auth||{};
   out+='<section class="sect">'+sh('Your account','')+'<div class="card acct"><div class="f"><label for="me-name">Name shown on your chirps</label><input id="me-name" maxlength="24" value="'+esc(nameOf(S.me))+'"></div><div class="row"><button class="btn sm" data-a="savename">Save name</button>'+
-    '<label class="switch" for="noroast"><input type="checkbox" id="noroast" data-c="noroast"'+(L.noRoast.indexOf(S.me)>=0?' checked':'')+'>Keep me out of automatic roasts</label></div>'+
+    '<label class="switch" for="noroast"><input type="checkbox" id="noroast" data-c="noroast"'+(L.noRoast.indexOf(S.me)>=0?' checked':'')+'>Keep me out of automatic roasts</label>'+
+    '<label class="switch" for="snd"><input type="checkbox" id="snd" data-c="sound"'+(soundOn()?' checked':'')+'>Match sounds (bat, cheer, wickets)</label></div>'+
     '<p class="sub">Signed in with '+(PROV[au.provider]||'Email')+(au.email?' ('+esc(au.email)+')':'')+'.</p>'+
     '<div class="row"><button class="btn sm" data-a="signout">Sign out</button><button class="btn sm" data-a="delacct">Delete my account</button></div></div></section>';
   if(S.blocked.length) out+='<section class="sect">'+sh('People you blocked','')+'<div class="list">'+S.blocked.map(function(p){ return '<div class="li"><span class="grow">'+esc(nameOf(p))+'</span><button class="btn sm" data-a="unblock" data-p="'+p+'">Unblock</button></div>'; }).join('')+'</div></section>';
@@ -1383,14 +1412,16 @@ function sheetHTML(x){
   if(x.t==='rxpick') return sheet('React to this chirp','<div class="grid3">'+RX.map(function(e){ return '<button class="btn" data-a="rxgo" data-id="'+x.id+'" data-e="'+e+'" aria-label="React with '+e+'"><span class="e">'+e+'</span></button>'; }).join('')+'</div>');
   if(x.t==='leagues'){
     h='<div class="opts">'+S.leagues.map(function(l){ var on=l.id===S.leagueId; return '<button class="btn block" data-a="league" data-v="'+l.id+'"'+(on?' aria-current="true"':'')+'><span>'+esc(l.name)+'<br><span class="hint">'+esc(l.place)+', '+l.overs+' overs, '+plural(l.teams.length,'team')+(l.sample?', sample':'')+'</span></span><span class="chip">'+(on?'Open now':'Switch')+'</span></button>'; }).join('')+'</div>'+
-      '<h3>Join with a code</h3><div class="f"><label for="join-code">League code</label><input id="join-code" maxlength="12" autocomplete="off" placeholder="For example BOX6"></div><p class="err" id="join-err" hidden>No league uses that code. Check it with your league admin.</p><div><button class="btn sm" data-a="join">Join league</button></div>'+
+      '<h3>Join with a code</h3><div class="f"><label for="join-code">League code</label><input id="join-code" maxlength="600" autocomplete="off" placeholder="Paste the code or the whole WhatsApp invite"></div><p class="hint">Pasting the full WhatsApp invite works too. The code is picked out for you.</p><p class="err" id="join-err" hidden>No league uses that code. Check it with your league admin.</p><div><button class="btn sm" data-a="join">Join league</button></div>'+
       '<h3>Start your own league</h3><div class="f"><label for="lg-name">League name</label><input id="lg-name" maxlength="40"></div><div class="f"><label for="lg-place">Ground or area</label><input id="lg-place" maxlength="30"></div>'+
       '<div class="two"><div class="f"><label for="lg-overs">Overs a side</label><input id="lg-overs" type="number" min="1" max="50" value="8" inputmode="numeric"></div><div class="f"><label for="lg-size">Players a side</label><input id="lg-size" type="number" min="2" max="11" value="8" inputmode="numeric"></div></div>'+
+      '<div class="f"><label for="lg-wa">WhatsApp group link (optional)</label><input id="lg-wa" maxlength="120" inputmode="url" placeholder="https://chat.whatsapp.com/..."></div>'+
       '<div class="f"><label for="lg-ball">Ball</label><select id="lg-ball"><option>Tennis ball</option><option>Tape ball</option><option>Leather ball</option></select></div><p class="err" id="lg-err" hidden>Give the league a name.</p><button class="btn off block" data-a="leaguenew">Start league</button><p class="hint">You become its admin. Members and sponsors join with the code.</p>';
     return sheet('Leagues',h);
   }
   if(x.t==='postmenu'){ p=postById(x.id); if(!p) return '';
     var mine=p.by===S.me;
+    h+='<button class="btn off block" data-a="wapost" data-id="'+p.id+'">Share to WhatsApp</button>';
     if(!mine) h+='<button class="btn block" data-a="report" data-id="'+p.id+'">Report this chirp</button><button class="btn block" data-a="block" data-p="'+p.by+'">Block '+esc(nameOf(p.by))+'</button>';
     if(mine) h+='<button class="btn block" data-a="delpost" data-id="'+p.id+'">Delete my chirp</button>';
     if(isAdmin()&&!mine) h+='<button class="btn red block" data-a="rmpost" data-id="'+p.id+'">Remove chirp (admin)</button><button class="btn block" data-a="mute" data-p="'+p.by+'">'+(L.muted.indexOf(p.by)>=0?'Unmute ':'Mute ')+esc(nameOf(p.by))+' (admin)</button>';
@@ -1413,20 +1444,40 @@ function sheetHTML(x){
   if(x.t==='schedule'){
     var o=function(sel){ return L.teams.map(function(t,n){ return '<option value="'+t.id+'"'+(n===sel?' selected':'')+'>'+esc(t.name)+'</option>'; }).join(''); }, d=new Date(); d.setDate(d.getDate()+1); d.setHours(20,0,0,0);
     return sheet('Schedule a match','<div class="f"><label for="sch-a">Team one</label><select id="sch-a">'+o(0)+'</select></div><div class="f"><label for="sch-b">Team two</label><select id="sch-b">'+o(1)+'</select></div><div class="f"><label for="sch-at">Date and time</label><input id="sch-at" type="datetime-local" value="'+dtLocal(d.getTime())+'"></div>'+
-      '<div class="f"><label for="sch-venue">Ground or pitch (optional)</label><input id="sch-venue" maxlength="30"></div><p class="err" id="sch-err" hidden>Pick two different teams.</p><button class="btn off block" data-a="schedulego">Schedule match</button>');
+      '<div class="two"><div class="f"><label for="sch-overs">Overs a side</label><input id="sch-overs" type="number" min="1" max="50" value="'+L.overs+'" inputmode="numeric"></div><div class="f"><label for="sch-bat">Who bats first</label><select id="sch-bat">'+L.teams.map(function(t){ return '<option value="'+t.id+'">'+esc(t.name)+'</option>'; }).join('')+'</select></div></div>'+
+      '<div class="f"><label for="sch-venue">Ground or pitch (optional)</label><input id="sch-venue" maxlength="30"></div><div class="f"><label for="sch-yt">YouTube Live URL (optional)</label><input id="sch-yt" maxlength="200" inputmode="url" placeholder="https://youtu.be/..."></div><p class="err" id="sch-err" hidden>Pick two different teams.</p>'+
+      '<button class="btn off block" data-a="startnow">Start scoring now</button><div style="margin-top:8px"><button class="btn block" data-a="schedulego">Schedule for later</button></div><p class="hint">Start scoring now opens the scoring desk straight away.</p>');
   }
   if(x.t==='toss'&&m){ A=teamOf(L,m.a); B=teamOf(L,m.b);
-    return sheet('Start '+A.short+' v '+B.short,'<div class="f"><label for="toss-w">Toss won by</label><select id="toss-w"><option value="'+A.id+'">'+esc(A.name)+'</option><option value="'+B.id+'">'+esc(B.name)+'</option></select></div><div class="f"><label for="toss-c">They chose to</label><select id="toss-c"><option value="bat">Bat first</option><option value="bowl">Bowl first</option></select></div><button class="btn off block" data-a="tossgo" data-m="'+m.id+'">Start match</button><p class="hint">Predictions close when the match starts.</p>');
+    return sheet('Start '+A.short+' v '+B.short,'<div class="f"><label for="toss-w">Toss won by</label><select id="toss-w"><option value="'+A.id+'">'+esc(A.name)+'</option><option value="'+B.id+'">'+esc(B.name)+'</option></select></div><div class="f"><label for="toss-c">They chose to</label><select id="toss-c"><option value="bat">Bat first</option><option value="bowl">Bowl first</option></select></div><div class="f"><label for="toss-yt">YouTube Live URL (optional)</label><input id="toss-yt" maxlength="200" inputmode="url" placeholder="https://youtu.be/..." value="'+esc(m.ytUrl||'')+'"></div><button class="btn off block" data-a="tossgo" data-m="'+m.id+'">Start match</button><p class="hint">Predictions close when the match starts.</p>');
   }
   if(x.t==='reopen'&&m){ A=teamOf(L,m.a); B=teamOf(L,m.b);
     return sheet('Reopen '+A.short+' v '+B.short,'<p class="sub">The result unlocks so you can fix the scorecard. Your reason goes into the log that every member can read.</p><div class="f"><label for="reopen-why">What needs fixing?</label><input id="reopen-why" maxlength="80" placeholder="For example: last ball was 2 runs, not 3"></div><p class="err" id="reopen-err" hidden>Say what needs fixing.</p><button class="btn off block" data-a="reopengo" data-m="'+m.id+'">Reopen result</button>');
   }
   if(x.t==='audit'&&m) return sheet('Scorebook log','<p class="sub">Every lock and correction, visible to all members.</p><div class="list ledger">'+m.audit.map(function(a){ return '<div class="li"><div class="grow"><p class="li-t">'+esc(a.what)+'</p><p class="hint">'+esc(nameOf(a.by))+', '+esc(when(a.at))+'</p></div></div>'; }).join('')+'</div>');
-  if(x.t==='team') return sheet('Add a team','<div class="f"><label for="team-name">Team name</label><input id="team-name" maxlength="30"></div><div class="f"><label for="team-short">Short code (2 or 3 letters, optional)</label><input id="team-short" maxlength="3" autocapitalize="characters"></div><div class="f"><label for="team-players">Players, one name per line</label><textarea id="team-players" rows="6" placeholder="This league plays '+L.size+' a side"></textarea></div><p class="err" id="team-err" hidden>Add a team name and at least 2 players.</p><button class="btn off block" data-a="teamgo">Add team</button>');
+  if(x.t==='team') return sheet('Add a team','<div class="f"><label for="team-name">Team name</label><input id="team-name" maxlength="30"></div><div class="f"><label for="team-short">Short code (2 or 3 letters, optional)</label><input id="team-short" maxlength="3" autocapitalize="characters"><div class="fchips" id="short-chips" role="group" aria-label="Suggested short codes" style="margin-top:6px"></div></div><div class="f"><label for="team-players">Players, separated by commas or one per line</label><textarea id="team-players" rows="6" placeholder="For example: Shahid, Sadakath, Riyas, Nisar (this league plays '+L.size+' a side)"></textarea><p class="hint">Paste a whole squad in one go, separated by commas, or a WhatsApp attendance list (1. Shahid, 2) Sadakath, - Riyas). Numbers, bullets and emojis are removed.</p><div><button class="btn sm" data-a="squadclean">Clean up pasted list</button></div></div><p class="err" id="team-err" hidden>Add a team name and at least 2 players.</p><button class="btn off block" data-a="teamgo">Add team</button>');
   if(x.t==='reject') return sheet('Reject this board','<p class="sub">The sponsor sees the reason.</p><div class="opts">'+REJ.map(function(w,i){ return '<button class="btn block" data-a="adnogo" data-id="'+x.id+'" data-v="'+i+'">'+w+'</button>'; }).join('')+'</div>');
   if(x.t==='rule') return sheet('Add a house rule','<div class="f"><label for="rule-t">Rule</label><input id="rule-t" maxlength="40" placeholder="For example: Roof on the full is six"></div><div class="f"><label for="rule-d">What it means (optional)</label><textarea id="rule-d" maxlength="140" rows="2"></textarea></div>'+
     '<div class="two"><div class="f"><label for="rule-tag">Short tag (optional)</label><input id="rule-tag" maxlength="12" placeholder="6 runs"></div><div class="f"><label for="rule-kind">Kind of rule</label><select id="rule-kind"><option value="y">Runs and scoring</option><option value="n" selected>House rule</option><option value="r">Not up for debate</option></select></div></div>'+
     '<p class="err" id="rule-err" hidden>Write the rule first.</p><button class="btn off block" data-a="rulego">Add rule</button>');
+  if((x.t==='nextbat'||x.t==='nextbowl')&&m&&m.status==='live'){
+    var stn=innings(L,m), sn=stn[stn.length-1];
+    if(x.t==='nextbat'){
+      if(sn.need!=='batter') return '';
+      var bt=teamOf(L,curInn(m).bat);
+      return sheet('Wicket! Who is in next?','<p class="sub">'+esc(bt.name)+' are '+sn.runs+'/'+sn.wk+'. Tap the new batter.</p><div class="picks">'+bt.players.filter(function(p){ return !sn.bat[p]; }).map(function(p){ return '<button data-a="pickbat" data-m="'+m.id+'" data-p="'+p+'">'+esc(nameOf(p))+'</button>'; }).join('')+'</div><div class="row"><button class="btn sm" data-a="undo" data-m="'+m.id+'">Undo last ball</button><button class="btn sm" data-a="close">Later</button></div>');
+    }
+    if(sn.need!=='bowler') return '';
+    var bw=teamOf(L,curInn(m).bowl), lim2=bowlLimit(m.overs);
+    var lst=bw.players.map(function(p){ var xx=sn.bowl[p], why=p===sn.lastBw?'bowled the last over':(xx&&xx.balls>=lim2*6)?'has bowled '+plural(lim2,'over'):''; return {p:p,x:xx,why:why}; });
+    var fr=lst.some(function(b){ return !b.why; });
+    return sheet('Over '+(sn.overs.length+1)+': who is bowling?','<p class="sub">Each bowler gets up to '+plural(lim2,'over')+'.</p><div class="picks">'+lst.map(function(b){ var dis=b.p===sn.lastBw||(b.why&&fr);
+      return '<button data-a="pickbowl" data-m="'+m.id+'" data-p="'+b.p+'"'+(dis?' disabled':'')+'>'+esc(nameOf(b.p))+'<small>'+(b.why||(b.x?ovStr(b.x.balls)+' overs, '+b.x.w+' for '+b.x.r:'yet to bowl'))+'</small></button>'; }).join('')+'</div><div class="row"><button class="btn sm" data-a="close">Later</button></div>');
+  }
+  if(x.t==='ytedit'&&m) return sheet('YouTube Live stream','<p class="sub">Paste a YouTube link for '+esc(teamOf(L,m.a).name)+' v '+esc(teamOf(L,m.b).name)+'. Everyone in the league can watch it on the match page.</p><div class="f"><label for="yt-url">YouTube Live URL</label><input id="yt-url" maxlength="200" inputmode="url" placeholder="https://youtube.com/live/..." value="'+esc(m.ytUrl||'')+'"></div><p class="err" id="yt-err" hidden>That does not look like a YouTube link.</p><button class="btn off block" data-a="ytsave" data-m="'+m.id+'">Save live stream</button>'+(m.ytId?'<div style="margin-top:8px"><button class="btn block" data-a="ytclear" data-m="'+m.id+'">Remove live stream</button></div>':''));
+  if(x.t==='wagroup') return sheet('League WhatsApp group','<p class="sub">Members get a one-tap WhatsApp Group button on the League tab.</p><div class="f"><label for="wa-group">Group invite link</label><input id="wa-group" maxlength="120" inputmode="url" placeholder="https://chat.whatsapp.com/..." value="'+esc(L.waGroup||'')+'"></div><p class="err" id="wa-err" hidden>Paste a link that starts with https://chat.whatsapp.com/</p><button class="btn off block" data-a="wagroupsave">Save group link</button>'+(L.waGroup?'<div style="margin-top:8px"><button class="btn block" data-a="wagroupclear">Remove group link</button></div>':''));
+  if(x.t==='lockedshare'&&m) return sheet('Result locked','<p class="sub">'+esc((resultOf(L,m,innings(L,m))||{text:'Result'}).text)+'. Share the scorecard, player of the match and gully awards with the group?</p><button class="btn off block" data-a="washare" data-m="'+m.id+'">Share result to WhatsApp</button><div style="margin-top:8px"><button class="btn block" data-a="close">Not now</button></div>');
+  if(x.t==='startshare'&&m) return sheet('Match started','<p class="sub">'+esc(teamOf(L,m.a).name)+' v '+esc(teamOf(L,m.b).name)+'. Tell the group?</p><button class="btn off block" data-a="washare" data-m="'+m.id+'" data-k="start">Share match to WhatsApp</button><div style="margin-top:8px"><button class="btn block" data-a="close">Start scoring</button></div>');
   if(x.t==='ruledel'){ var r=L.rules[x.i]; if(!r) return '';
     return sheet('Delete this rule?','<p class="chirp-t">'+(x.i+1)+'. '+esc(r.t)+'</p><div class="opts"><button class="btn red block" data-a="ruledelgo" data-v="'+x.i+'">Delete rule</button><button class="btn block" data-a="close">Keep it</button></div>'); }
   if(x.t==='rules') return sheet('Banter rules','<ul><li>Roast the shot, not the person.</li><li>No jokes about family, religion, body or money.</li><li>No threats and no abuse, not even as a joke.</li><li>The scorebook is final. Appeal for fun, not for real.</li><li>Anyone can report a chirp or block a person. Admins remove chirps and stickers, and mute repeat offenders.</li></ul>');
@@ -1477,7 +1528,7 @@ function render(keep){
   if(keep&&sx){ var sc1=$('#main .scroller'); if(sc1) sc1.scrollLeft=sx; }
   if(U.sheet&&U.sheetNew){ var f=$('#sheet-root .x'); if(f) try{ f.focus({preventScroll:true}); }catch(e){} }
   else if(U.sheet){ var sh1=$('#sheet-root .sheet'); if(sh1) sh1.scrollTop=sy; if(hadFocus&&$('#chirp-in')) $('#chirp-in').focus(); }
-  U.sheetNew=false; save();
+  U.sheetNew=false; if(U.sheet&&U.sheet.t==='team') drawShortChips(); save();
 }
 function slide(dir){ var sc=$('#main .scroller'), card=sc&&sc.firstElementChild; if(!card) return; var calm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   sc.scrollBy({left:dir*(card.getBoundingClientRect().width+8),behavior:calm?'auto':'smooth'}); }
@@ -1494,6 +1545,9 @@ function closeSheet(){ if(U.sheet&&U.sheet.t==='signin'&&U.sheet.user) AUTH.sign
   U.sheet=null; render(true); }
 function drawBig(){
   var r=$('#big-root'), L=league(); if(!U.big){ r.innerHTML=''; return; }
+  if(U.big.moment){ var mo=U.big.moment;
+    r.innerHTML='<div class="big" role="dialog" aria-modal="true" aria-label="'+esc(mo.t)+'" data-a="bigclose"><div class="big-in"><p class="big-k">'+esc(mo.k)+'</p><p class="big-t pop">'+esc(mo.t)+'</p><p class="big-p">'+esc(mo.p)+'</p>'+
+      '<div class="row"><button class="btn ghost" data-a="bigclose">Continue scoring</button></div></div></div>'; return; }
   if(U.big.stage===0) r.innerHTML='<div class="big" role="dialog" aria-modal="true" aria-label="Third umpire review"><div class="big-in"><p class="big-k">Third umpire</p><p class="big-t">Decision pending</p><div class="big-bar"><i></i></div><p class="big-p">Checking the scorebook…</p></div></div>';
   else { r.innerHTML='<div class="big" role="dialog" aria-modal="true" aria-label="Third umpire review"><div class="big-in"><p class="big-k">Third umpire</p><p class="big-t pop">Score stands</p><p class="big-p">Only league admins can change an official score. Appeals turned down for this match: '+(L.appeals[U.big.m]||0)+'.</p>'+
       '<div class="row"><button class="btn ban" data-a="bigchirp">Chirp about it</button><button class="btn ghost" data-a="bigclose">Close</button></div></div></div>';
@@ -1719,6 +1773,19 @@ var CLOUD=(function(){
     patch.updatedAt=Date.now();
     return fbDb.collection('leagues').doc(L.id).update(stripUndefined(patch)).catch(function(e){ toast('Not allowed: '+(e.message||'sync error')); });
   }
+
+  function watchGallery(lid,mid,cb){
+    if(!fbDb) return function(){};
+    return fbDb.collection('leagues').doc(lid).collection('matches').doc(mid).collection('gallery').orderBy('at').limitToLast(300).onSnapshot(function(snap){
+      var list=snap.docs.map(function(d){ return Object.assign({id:d.id},d.data()); });
+      var added=snap.docChanges().filter(function(c){ return c.type==='added'; }).map(function(c){ return Object.assign({id:c.doc.id},c.doc.data()); });
+      cb(list,added);
+    },function(err){ console.warn('gallery',err); });
+  }
+  function addGallery(lid,mid,r){
+    if(!fbDb) return Promise.resolve();
+    return fbDb.collection('leagues').doc(lid).collection('matches').doc(mid).collection('gallery').add(r).catch(function(e){ toast('Could not send reaction: '+(e.message||'')); });
+  }
   function saveMatch(L,m,patch){
     if(!fbDb||!L||!m) return Promise.resolve();
     var ref=fbDb.collection('leagues').doc(L.id).collection('matches').doc(m.id);
@@ -1785,7 +1852,7 @@ var CLOUD=(function(){
   }
   return {
     startForUser:startForUser,detachAll:detachAll,watchActiveLeague:watchActiveLeague,
-    saveUser:saveUser,saveLeague:saveLeague,saveMatch:saveMatch,savePost:savePost,saveAd:saveAd,
+    watchGallery:watchGallery,addGallery:addGallery,saveUser:saveUser,saveLeague:saveLeague,saveMatch:saveMatch,savePost:savePost,saveAd:saveAd,
     createLeague:createLeague,joinLeagueByCode:joinLeagueByCode
   };
 })();
@@ -1815,15 +1882,294 @@ function upgrade(o){
 }
 
 /* ---------- Actions. Anything that changes a score checks for the admin role first ---------- */
+
+
+/* ---------- 0.5.1: WhatsApp everywhere, smart paste parsers, YouTube Live, live gallery ---------- */
+function openExternal(url){
+  try{ var a=document.createElement('a'); a.href=url; a.target='_blank'; a.rel='noopener noreferrer'; document.body.appendChild(a); a.click(); setTimeout(function(){ a.remove(); },400); return true; }catch(e){ return false; }
+}
+function copyText(text,msg){
+  if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function(){ toast(msg||'Copied'); },function(){ toast('Could not copy'); });
+  else toast('Could not copy');
+}
+function openWhatsApp(text){
+  if(NATIVE){ if(openExternal('https://wa.me/?text='+encodeURIComponent(text))) return; }
+  else { try{ var w=window.open('https://wa.me/?text='+encodeURIComponent(text),'_blank'); if(w) return; }catch(e){} }
+  if(navigator.share){ navigator.share({text:text}).catch(function(){}); return; }
+  copyText(text,'WhatsApp did not open. Message copied, paste it in WhatsApp.');
+}
+function openWhatsAppGroup(url){
+  url=normGroup(url); if(!url){ toast('No WhatsApp group link saved yet'); return; }
+  if(!openExternal(url)) copyText(url,'Group link copied');
+}
+function normGroup(url){ var s=String(url||'').trim(); var m=s.match(/(?:https?:\/\/)?chat\.whatsapp\.com\/([A-Za-z0-9]{10,40})/i); return m?'https://chat.whatsapp.com/'+m[1]:''; }
+function extractCode(raw){
+  var s=String(raw||'').toUpperCase();
+  var m=s.match(/INVITE CODE\s*[:\-]?\s*\*?([A-Z0-9]{4,12})/)||s.match(/\bCODE\s*[:\-]?\s*\*?([A-Z0-9]{4,12})/)||s.match(/\b(SP[A-Z0-9]{4})\b/);
+  if(m) return m[1].replace(/[^A-Z0-9]/g,'');
+  return s.trim().replace(/[^A-Z0-9]/g,'');
+}
+function cleanSquadList(raw){
+  var s=String(raw||'').replace(/\r/g,'');
+  var lines=s.split(/\n|;/);
+  if(lines.length===1&&/,/.test(s)) lines=s.split(/,+/);
+  var out=[], seen={};
+  lines.forEach(function(line){
+    var parts=line.split(/,+/);
+    parts.forEach(function(x){
+      x=x.replace(/^\s*\[?\d{1,2}[:.\/]\d{1,2}([:.\/]\d{2,4})?,?\s*\d{0,2}[:.]?\d{0,2}\s*(am|pm)?\]?\s*[-:]?\s*[^:]{0,30}:\s*/i,'');
+      x=x.replace(/^[\s\-\*\u2022\u25AA\u2023\u2043>~]+/,'');
+      x=x.replace(/^\s*\(?\d{1,2}\s*[\.\)\-:\u2013]\s*/,'');
+      x=x.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D]/g,'');
+      x=x.replace(/\((?:c|vc|wk|captain)\)/ig,'').replace(/[*_~]/g,'').replace(/\s+/g,' ').trim().slice(0,24);
+      if(x&&/^(playing xi|playing|team|squad|players|attendance)\s*:?$/i.test(x)) return;
+      if(!x||!/[A-Za-z\u0600-\u06FF\u0D00-\u0D7F]/.test(x)) return;
+      if(seen[x.toLowerCase()]) return; seen[x.toLowerCase()]=1; out.push(x);
+    });
+  });
+  return out;
+}
+function ytIdOf(url){
+  var s=String(url||'').trim(); if(!s) return '';
+  var m=s.match(/(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^#]*&)?v=|live\/|shorts\/|embed\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i);
+  if(m) return m[1];
+  if(/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
+  return '';
+}
+function ytWatch(id){ return 'https://youtu.be/'+id; }
+function waBtn(action,attrs,label){ return '<button class="btn sm" data-a="'+action+'"'+(attrs||'')+'>'+(label||'Share to WhatsApp')+'</button>'; }
+
+function inviteText(L){
+  return '🏏 *Join our cricket league '+L.name+' on Silly Point!*\n📍 Ground: '+(L.place||'Home ground')+'\n⏱️ '+L.overs+' overs a side, '+L.size+' a side\n🔑 Invite code: *'+L.code+'*\n\nOpen Silly Point, tap *Join / Start*, and paste this message or the code.'+(L.waGroup?'\n\n💬 WhatsApp group: '+L.waGroup:'');
+}
+function squadText(L,t){
+  return '🏏 *'+t.name+' ('+t.short+')*: Playing squad\n'+t.players.map(function(p,i){ return (i+1)+'. '+nameOf(p); }).join('\n')+'\n\n'+L.name+' on Silly Point';
+}
+function tossLine(L,m){
+  if(!m.toss) return '';
+  if(m.toss.choice) return '🪙 Toss: '+teamOf(L,m.toss.win).name+' won and chose to '+(m.toss.choice==='bat'?'bat':'bowl')+' first';
+  return '🏏 '+teamOf(L,m.inn[0].bat).name+' bat first';
+}
+function ytLine(m){ return m.ytId?'\n📺 Watch live: '+ytWatch(m.ytId):''; }
+function startText(L,m){
+  var A=teamOf(L,m.a), B=teamOf(L,m.b), s=m.inn&&m.inn.length?innings(L,m)[0]:null, t='🏏 *Match '+(m.status==='upcoming'?'coming up':'started')+': '+A.name+' v '+B.name+'*\n⏱️ '+m.overs+' overs a side'+(m.venue?'\n📍 '+m.venue:'');
+  var tl=tossLine(L,m); if(tl) t+='\n'+tl;
+  if(s&&s.started){ t+='\n🏏 Openers: '+s.batOrder.slice(0,2).map(nameOf).join(' & ')+'\n🎯 Opening bowler: '+nameOf(s.bowlOrder[0]); }
+  return t+ytLine(m)+'\n\n'+L.name+' on Silly Point';
+}
+function batLine(s,id){ var x=s.bat[id]; if(!x) return ''; return nameOf(id)+(id===s.s?'*':'')+' '+x.r+' ('+x.b+')'; }
+function liveText(L,m){
+  var st=innings(L,m), res=resultOf(L,m,st), i=st.length-1, s=st[i], A=teamOf(L,m.a), B=teamOf(L,m.b);
+  function sc(k){ var x=st[k]; if(!x||!x.started) return ''; return teamOf(L,m.inn[k].bat).name+' *'+x.runs+'/'+x.wk+'* ('+ovStr(x.balls)+')'; }
+  var brk=st.length===1&&s&&s.done;
+  var t='🏏 *'+(res?'Match over':brk?'Innings break':'LIVE')+': '+A.name+' v '+B.name+'*\n'+[sc(0),sc(1)].filter(Boolean).join('\n');
+  if(s&&s.started){
+    if(i===1&&!res){ var need=st[0].runs+1-s.runs, left=Math.max(0,m.overs*6-s.balls);
+      t+='\n🎯 Target: '+(st[0].runs+1)+'\n'+teamOf(L,m.inn[1].bat).name+' need '+Math.max(0,need)+' from '+plural(left,'ball')+(left?', RRR '+(Math.max(0,need)/(left/6)).toFixed(2):''); }
+    if(s.balls) t+='\n📈 CRR '+(s.runs/(s.balls/6)).toFixed(2);
+    if(!s.done&&!res){ var bats=[s.s,s.ns].filter(function(x){ return x!==null&&x!==undefined; }).map(function(x){ return batLine(s,x); }).filter(Boolean);
+      if(bats.length) t+='\n🏏 '+bats.join(', ');
+      if(s.bw!==null&&s.bowl[s.bw]){ var bw=s.bowl[s.bw]; t+='\n🎯 '+nameOf(s.bw)+' '+ovStr(bw.balls)+'-'+bw.m+'-'+bw.r+'-'+bw.w; } }
+    if(brk) t+='\n⏸️ Innings break. '+teamOf(L,m.inn[0].bowl).name+' need '+(s.runs+1)+' to win.';
+  }
+  if(res) t+='\n🏆 '+res.text;
+  return t+ytLine(m)+'\n\n'+L.name+' on Silly Point';
+}
+function resultText(L,m){
+  var st=innings(L,m), res=resultOf(L,m,st);
+  if(!res||m.status!=='final') return liveText(L,m);
+  var t='🏆 *'+res.text+'*'+(res.note?' ('+res.note+')':'')+'!\n';
+  t+=[0,1].map(function(i){ var x=st[i]; return teamOf(L,m.inn[i].bat).name+' *'+x.runs+'/'+x.wk+'* ('+ovStr(x.balls)+')'; }).join('\n');
+  var tb=null, tw=null;
+  st.forEach(function(s){ s.batOrder.forEach(function(id){ var x=s.bat[id]; if(!tb||x.r>tb.x.r) tb={id:id,x:x}; });
+    s.bowlOrder.forEach(function(id){ var x=s.bowl[id]; if(x.w&&(!tw||x.w>tw.x.w||(x.w===tw.x.w&&x.r<tw.x.r))) tw={id:id,x:x}; }); });
+  if(tb) t+='\n🏏 Top batter: '+nameOf(tb.id)+' '+tb.x.r+(tb.x.out?'':'*')+' ('+tb.x.b+')';
+  if(tw) t+='\n🎯 Top bowler: '+nameOf(tw.id)+' '+tw.x.w+'/'+tw.x.r+' ('+ovStr(tw.x.balls)+')';
+  if(m.potm){ var parts=[]; st.forEach(function(s){ var x=s.bat[m.potm]; if(x) parts.push(x.r+(x.out?'':'*')+' off '+x.b); }); st.forEach(function(s){ var x=s.bowl[m.potm]; if(x&&x.w) parts.push(x.w+' wkt'+(x.w===1?'':'s')); });
+    t+='\n⭐ PotM: '+nameOf(m.potm)+(parts.length?' ('+parts.join(', ')+')':''); }
+  var aw=matchAwards(L,m); if(aw.length) t+='\n\n🏅 *Gully awards*\n'+aw.join('\n');
+  return t+ytLine(m)+'\n\n'+L.name+' on Silly Point';
+}
+function matchAwards(L,m){
+  var st=innings(L,m), out=[], six={}, ducks=[];
+  st.forEach(function(s){ s.batOrder.forEach(function(id){ var x=s.bat[id]; if(x.f6) six[id]=(six[id]||0)+x.f6; if(x.out&&x.r===0) ducks.push(id); }); });
+  var best=Object.keys(six).sort(function(a,b){ return six[b]-six[a]; })[0];
+  if(best) out.push('🚀 Six Machine: '+nameOf(best)+' ('+plural(six[best],'six')+')');
+  if(ducks.length) out.push('🦆 Duck: '+ducks.map(nameOf).join(', '));
+  var ec=null; st.forEach(function(s){ s.bowlOrder.forEach(function(id){ var x=s.bowl[id]; if(x.balls>=6&&(!ec||x.r/x.balls<ec.x.r/ec.x.balls)) ec={id:id,x:x}; }); });
+  if(ec) out.push('🎯 Economy King: '+nameOf(ec.id)+' ('+(ec.x.r/(ec.x.balls/6)).toFixed(2)+')');
+  var sr=null; st.forEach(function(s){ s.batOrder.forEach(function(id){ var x=s.bat[id]; if(x.b>=3&&(!sr||x.r/x.b>sr.x.r/sr.x.b)) sr={id:id,x:x}; }); });
+  if(sr) out.push('⚡ Strike Rate Beast: '+nameOf(sr.id)+' ('+(sr.x.r/sr.x.b*100).toFixed(0)+')');
+  return out;
+}
+function matchShareText(L,m){ return m.status==='final'?resultText(L,m):m.status==='live'?liveText(L,m):startText(L,m); }
+function pad(s,n){ s=String(s); while(s.length<n) s+=' '; return s.length>n?s.slice(0,n-1)+' ':s; }
+function tableText(L){
+  var rows=pointsTable(L), t='📊 *'+L.name+': Points table*\n```'+pad('#  Team',16)+' P  W  L Pts  NRR\n';
+  rows.forEach(function(r,i){ t+=pad((i+1)+'  '+r.t.name,16)+' '+pad(r.p,2)+' '+pad(r.w,2)+' '+pad(r.l,2)+' '+pad(r.pts,3)+'  '+(r.p?(r.nrr>0?'+':'')+r.nrr.toFixed(2):'-')+'\n'; });
+  t+='```';
+  var ps=playerStats(L);
+  var ob=ps.filter(function(p){ return p.b>0; }).sort(function(a,b){ return b.r-a.r||a.b-b.b; })[0];
+  var pb=ps.filter(function(p){ return p.w>0; }).sort(function(a,b){ return b.w-a.w||(a.rc/a.balls)-(b.rc/b.balls); })[0];
+  if(ob) t+='\n🟠 Orange Cap: '+nameOf(ob.id)+', '+ob.r+' runs';
+  if(pb) t+='\n🟣 Purple Cap: '+nameOf(pb.id)+', '+plural(pb.w,'wicket');
+  var aw=gullyAwards(L); if(aw.length) t+='\n\n🏅 *Gully awards*\n'+aw.map(function(x){ return x[0]+' '+x[1]+': '+nameOf(x[2])+' ('+x[3]+')'; }).join('\n');
+  return t+'\n\nSilly Point';
+}
+function postText(L,p){
+  var t='💬 *Banter on '+L.name+'*\n'+nameOf(p.by)+': ';
+  if(p.poll){
+    t+=p.poll.q+'\n'+p.poll.o.map(function(o){ return '▫️ '+o.t+' ('+plural((o.v||[]).length,'vote')+')'; }).join('\n')+'\nVote in Silly Point!'; }
+  else t+=(p.text||'Sent a sticker');
+  return t;
+}
+
+function ytBadge(m){ return m.ytId?'<span class="chip">'+(m.status==='live'?'LIVE STREAM':'WATCH')+'</span>':''; }
+function watchHTML(L,m){
+  if(!m.ytId) return '';
+  U.ytHide=U.ytHide||{}; var hidden=!!U.ytHide[m.id];
+  return '<section class="sect gal" id="watch-'+m.id+'">'+sh(m.status==='final'?'Match video':'YouTube Live','')+
+    (hidden?'':'<div class="card"><div class="ytbox"><iframe src="https://www.youtube-nocookie.com/embed/'+esc(m.ytId)+'?playsinline=1&rel=0&modestbranding=1" title="YouTube live stream" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen playsinline></iframe></div></div>')+
+    '<div class="row"><button class="btn sm" data-a="ytopen" data-m="'+m.id+'">Open in YouTube</button><button class="btn sm" data-a="ytfold" data-m="'+m.id+'">'+(hidden?'Show video':'Hide video')+'</button></div></section>';
+}
+var GALLE=['🔥','🏏','💥','👏','😱','😂'];
+var GAL={mid:null,lid:null,list:[],unsub:null,first:true};
+function galleryWatch(L,m){
+  if(!L||!m||!CLOUD.watchGallery) return;
+  if(GAL.mid===m.id&&GAL.lid===L.id) return;
+  if(GAL.unsub) try{ GAL.unsub(); }catch(e){}
+  GAL.mid=m.id; GAL.lid=L.id; GAL.list=[]; GAL.first=true;
+  GAL.unsub=CLOUD.watchGallery(L.id,m.id,function(list,added){
+    GAL.list=list;
+    if(!GAL.first) added.forEach(function(r){ burst(r.e); });
+    GAL.first=false;
+    var box=document.getElementById('gal-'+m.id); if(box) box.outerHTML=galleryInner(L,m);
+  });
+}
+function burst(e){
+  var host=document.querySelector('.gal-stage'); if(!host) return;
+  var s=document.createElement('span'); s.className='gal-fly'; s.textContent=e; s.style.left=(8+Math.random()*80)+'%';
+  host.appendChild(s); setTimeout(function(){ s.remove(); },1900);
+}
+function galleryInner(L,m){
+  var counts={}, last=null;
+  GAL.list.forEach(function(r){ counts[r.e]=(counts[r.e]||0)+1; if(!last||(r.at||0)>=(last.at||0)) last=r; });
+  return '<div id="gal-'+m.id+'"><div class="fchips" role="group" aria-label="Live gallery reactions">'+GALLE.map(function(e){
+    return '<button data-a="gallery" data-m="'+m.id+'" data-e="'+e+'" aria-label="Send '+e+'">'+(U.pop==='gal'+e?'<span class="pop">'+e+'</span>':e)+(counts[e]?' · '+counts[e]:'')+'</button>'; }).join('')+'</div>'+
+    '<p class="sub gal-pulse">'+(last?esc(nameOf(last.by))+' '+last.e+' · '+plural(GAL.list.length,'gallery cheer'):'Tap an emoji to cheer with everyone watching.')+'</p></div>';
+}
+function galleryHTML(L,m){
+  if(m.status==='upcoming') return '';
+  galleryWatch(L,m);
+  return '<section class="sect gal gal-stage">'+sh('Live gallery',GAL.list.length?plural(GAL.list.length,'cheer'):'')+galleryInner(L,m)+'</section>';
+}
+/* ---------- 0.5.1: easier setup, sharing, big moments, sounds, live reactions, gully awards (same UI components) ---------- */
+function soundOn(){ try{ return localStorage.getItem('sillypoint.sound')!=='off'; }catch(e){ return true; } }
+function setSound(on){ try{ localStorage.setItem('sillypoint.sound',on?'on':'off'); }catch(e){} }
+var SFX=(function(){
+  var ctx=null;
+  function ac(){ if(!ctx){ var A=window.AudioContext||window.webkitAudioContext; if(!A) return null; ctx=new A(); } if(ctx.state==='suspended'&&ctx.resume) ctx.resume(); return ctx; }
+  function tone(c,freq,t0,dur,type,vol,to){ var o=c.createOscillator(), g=c.createGain(); o.type=type||'sine'; o.frequency.setValueAtTime(freq,t0);
+    if(to) o.frequency.exponentialRampToValueAtTime(to,t0+dur);
+    g.gain.setValueAtTime(0.0001,t0); g.gain.exponentialRampToValueAtTime(vol||0.2,t0+0.008); g.gain.exponentialRampToValueAtTime(0.0001,t0+dur);
+    o.connect(g); g.connect(c.destination); o.start(t0); o.stop(t0+dur+0.02); }
+  function noise(c,t0,dur,vol,hp){ var n=Math.floor(c.sampleRate*dur), b=c.createBuffer(1,n,c.sampleRate), d=b.getChannelData(0);
+    for(var i=0;i<n;i++) d[i]=(Math.random()*2-1)*(1-i/n);
+    var s=c.createBufferSource(); s.buffer=b; var g=c.createGain(); g.gain.value=vol||0.25; var f=c.createBiquadFilter(); f.type='highpass'; f.frequency.value=hp||800;
+    s.connect(f); f.connect(g); g.connect(c.destination); s.start(t0); }
+  return { play:function(kind){ if(!soundOn()) return; try{ var c=ac(); if(!c) return; var t=c.currentTime+0.01;
+    if(kind==='tap'){ noise(c,t,0.05,0.12,1500); tone(c,900,t,0.05,'triangle',0.08,500); }
+    else if(kind==='bat'){ noise(c,t,0.07,0.35,1200); tone(c,420,t,0.09,'triangle',0.25,180); }
+    else if(kind==='cheer'){ noise(c,t,0.9,0.18,500); [523,659,784,1047].forEach(function(f,i){ tone(c,f,t+i*0.09,0.22,'triangle',0.12); }); }
+    else if(kind==='stumps'){ [0,0.06,0.13].forEach(function(d,i){ noise(c,t+d,0.08,0.3,2200); tone(c,1400-i*250,t+d,0.07,'square',0.06,600); }); }
+    else if(kind==='fanfare'){ [392,523,659,784,1047].forEach(function(f,i){ tone(c,f,t+i*0.11,0.28,'sawtooth',0.08); }); noise(c,t+0.3,1.0,0.15,500); }
+  }catch(e){} } };
+})();
+
+/* Funny gully-cricket lines for the latest ball. Returns {toast, big, sound}. */
+function momentOf(L,m,st,prev){
+  var i=st.length-1, s=st[i], last=s&&s.log[s.log.length-1]; if(!last) return null;
+  var res=resultOf(L,m,st), pick=function(a){ return a[Math.floor(Math.random()*a.length)]; };
+  if(res&&i===1&&res.win&&res.win===m.inn[1].bat&&s.balls>=m.overs*6) return {toast:'Last-ball win!',big:{k:'Last ball',t:'Last-ball win!',p:res.text+'. The whole street heard that.'},sound:'fanfare'};
+  if(last.how){
+    var ob=s.bat[last.out], golden=ob&&ob.r===0&&ob.b<=1;
+    if(hatTricks(s).indexOf(last.bw)>=0) return {toast:'HAT-TRICK!',big:{k:'Hat-trick',t:'Hat-trick!',p:nameOf(last.bw)+' took three in three. Frame the ball.'},sound:'fanfare'};
+    if(golden) return {toast:'Golden duck! '+nameOf(last.out),big:{k:'Golden duck',t:'Golden duck!',p:nameOf(last.out)+': 0 off 1. Straight back to the shade.'},sound:'stumps'};
+    return {toast:'WICKET! '+nameOf(last.out)+' is out.',big:{k:'Wicket',t:'Wicket!',p:nameOf(last.out)+' is out. Pack your kit!'},sound:'stumps'};
+  }
+  var b=s.bat[last.bat], was=prev&&prev.bat[last.bat]?prev.bat[last.bat].r:0;
+  if(b&&b.r>=50&&was<50) return {toast:'FIFTY! '+nameOf(last.bat),big:{k:'Fifty',t:'Fifty!',p:nameOf(last.bat)+' brings up 50 off '+b.b+' balls. Take a bow.'},sound:'cheer'};
+  var overDone=s.overs.length&&(!s.cur.length)&&last.legal;
+  if(overDone){ var ov=s.overs[s.overs.length-1]; if(ov.runs===0&&ov.balls.length>=6&&!ov.part) return {toast:'Maiden over!',big:{k:'Maiden over',t:'Maiden over!',p:nameOf(ov.bw)+' gave away nothing. The batters are still looking for it.'},sound:'cheer'}; }
+  if(last.six){ var ad=adAt(L,'six'); if(ad) ad.views=(ad.views||0)+1;
+    return {toast:'SIX! '+(ad?ad.head:pick(['Into the parking lot!','That ball needs a search party.','Out of the ground, out of the postcode.'])),big:{k:'Six',t:'Six!',p:nameOf(last.bat)+' '+pick(['launched it into the parking lot!','sent it out of the ground.','hit it where only the crows go.'])},sound:'cheer'}; }
+  if(last.four) return {toast:'FOUR! '+pick(['Pure timing!','Beaten the fielder, easy.','Like a rocket along the carpet.']),sound:'bat'};
+  return {toast:'',sound:last.total?'tap':null};
+}
+function celebrate(mo){
+  if(!mo) return;
+  if(mo.sound) SFX.play(mo.sound);
+  if(mo.toast) toast(mo.toast,mo.big&&/six/i.test(mo.big.t)?'six':'');
+  if(mo.big&&U.scoring){ U.big={moment:mo.big}; drawBig(); clearTimeout(U.bigT); U.bigT=setTimeout(function(){ if(U.big&&U.big.moment){ U.big=null; drawBig(); } },1900); }
+}
+
+/* One-tap live reactions, stored in the match's sticker map (members may update stick). */
+var LIVE_RX=[['🔥','On fire'],['🦆','Duck!'],['👏','Shot!'],['😂','Dropped!'],['💀','Umpire?!']];
+function liveReactHTML(L,m){
+  var o=(m.stick||{})['live:react']||{};
+  return '<div class="fchips" role="group" aria-label="Live reactions" style="margin-top:10px">'+LIVE_RX.map(function(r){ var a=o[r[0]]||[], on=a.indexOf(S.me)>=0;
+    return '<button class="'+(U.pop==='live'+r[0]?'pop':'')+'" data-a="livereact" data-m="'+m.id+'" data-e="'+r[0]+'" aria-pressed="'+on+'">'+r[0]+' '+r[1]+(a.length?' · '+a.length:'')+'</button>'; }).join('')+'</div>';
+}
+
+function markShared(L){ S.ui.shared=S.ui.shared||{}; S.ui.shared[L.id]=true; save(); }
+
+/* Gully awards from locked scorecards only. */
+function gullyAwards(L){
+  var ps=playerStats(L), out=[], dk=duckList(L);
+  var six=ps.filter(function(p){ return p.f6>0; }).sort(function(a,b){ return b.f6-a.f6||b.r-a.r; })[0];
+  if(six) out.push(['🚀','Six Machine',six.id,plural(six.f6,'six')+' this season']);
+  if(dk.list.length) out.push(['🦆','Duck Magnet',dk.list[0].id,plural(dk.list[0].n,'duck')+(dk.list[0].g?', '+dk.list[0].g+' golden':'')]);
+  var ec=ps.filter(function(p){ return p.balls>=6; }).sort(function(a,b){ return (a.rc/a.balls)-(b.rc/b.balls)||b.w-a.w; })[0];
+  if(ec) out.push(['🎯','Economy King',ec.id,'Economy '+(ec.rc/(ec.balls/6)).toFixed(2)+' from '+ovStr(ec.balls)+' overs']);
+  var sr=ps.filter(function(p){ return p.b>=6; }).sort(function(a,b){ return (b.r/b.b)-(a.r/a.b)||b.r-a.r; })[0];
+  if(sr) out.push(['⚡','Strike Rate Beast',sr.id,'Strike rate '+(sr.r/sr.b*100).toFixed(0)+' ('+sr.r+' off '+sr.b+')']);
+  return out;
+}
+function awardsHTML(L){
+  var a=gullyAwards(L);
+  if(!a.length) return '<section class="sect">'+sh('Gully awards','')+'<p class="sub">Awards appear after the first locked result.</p></section>';
+  return '<section class="sect">'+sh('Gully awards','From locked scorecards')+'<div class="list">'+a.map(function(x){
+    return '<div class="li st"><span class="tg" aria-hidden="true">'+x[0]+'</span><div class="grow"><p class="li-t">'+x[1]+': '+esc(nameOf(x[2]))+'</p><p class="li-d">'+esc(x[3])+'</p></div></div>'; }).join('')+'</div></section>';
+}
+function shortSuggestions(name){
+  var w=String(name||'').trim().split(/\s+/).filter(Boolean), out=[];
+  if(!w.length) return out;
+  var ini=w.map(function(x){ return x.charAt(0); }).join('').toUpperCase();
+  [ini.slice(0,3), w[0].slice(0,3).toUpperCase(), w[0].slice(0,2).toUpperCase(), (w[w.length-1]||'').slice(0,3).toUpperCase()].forEach(function(c){ c=c.replace(/[^A-Z0-9]/g,''); if(c.length>=2&&out.indexOf(c)<0) out.push(c); });
+  return out.slice(0,4);
+}
+function drawShortChips(){
+  var box=$('#short-chips'); if(!box) return; var cur=val('#team-short').toUpperCase();
+  box.innerHTML=shortSuggestions(val('#team-name')).map(function(c){ return '<button type="button" data-a="shortpick" data-v="'+c+'" aria-pressed="'+(c===cur)+'">'+c+'</button>'; }).join('');
+}
 function curInn(m){ return m.inn[m.inn.length-1]; }
 function liveForAdmin(el){ var m=findMatch(el.getAttribute('data-m')); return (m&&isAdmin()&&m.status==='live')?m:null; }
 function pushBall(m,ev){
+  var prevSt=innings(league(),m).slice(-1)[0], prev=prevSt?{bat:prevSt.bat}:null;
   curInn(m).ev.push(ev);
   var L=league(), st=innings(L,m), s=st[st.length-1], last=s.log[s.log.length-1];
-  if(last&&last.six){ var ad=adAt(L,'six'); if(ad) ad.views=(ad.views||0)+1; toast(ad?'SIX! '+ad.head:'SIX!','six'); }
-  else if(last&&last.how) toast('Wicket. '+nameOf(last.out)+' is out.');
+  var mo=momentOf(L,m,st,prev);
   CLOUD.saveMatch(L,m);
   render(true);
+  var ask=null;
+  if(U.scoring&&isAdmin()&&m.status==='live'&&!resultOf(L,m,st)){
+    var s2=innings(L,m).slice(-1)[0];
+    if(s2&&s2.need==='batter') ask='nextbat';
+    else if(s2&&s2.need==='bowler') ask='nextbowl';
+  }
+  if(ask&&mo&&mo.big) mo={toast:mo.toast,sound:mo.sound};
+  celebrate(mo);
+  if(ask) openSheet({t:ask,m:m.id});
 }
 function toggleIn(o,key,who){ var a=o[key]||(o[key]=[]), i=a.indexOf(who); if(i>=0){ a.splice(i,1); return false; } a.push(who); return true; }
 function val(sel){ var e=$(sel); return e?String(e.value||'').trim():''; }
@@ -1861,6 +2207,38 @@ var ACT={
         S=emptyState(); U.tab='matches'; U.match=null; U.scoring=false; U.adCompose=false; U.sheet=null; U.draft=''; U.ad=blankAd(); U.adLogo=null; U.adf='all'; U.tray=false; U.stkCap=''; U.stkImg=null; U.big=null; drawBig();
         render(false); toast('Account deleted'); },
       function(err){ if(el) el.disabled=false; var e=$('#del-err'); if(e){ e.textContent='Could not delete the account'+(err&&err.message?': '+String(err.message).slice(0,140):'')+'. Sign out, sign in again, then retry.'; e.hidden=false; } }); },
+  shareinvite:function(){ var L=league(); if(!L) return; markShared(L); openWhatsApp(inviteText(L)); render(true); },
+  sharenative:function(){ var L=league(); if(!L) return; markShared(L); openWhatsApp(inviteText(L)); render(true); },
+  sharematch:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')); if(!m) return; openWhatsApp(matchShareText(L,m)); },
+  soundtoggle:function(){ setSound(!soundOn()); if(soundOn()) SFX.play('tap'); render(true); toast(soundOn()?'Match sounds on':'Match sounds off'); },
+  shortpick:function(el){ var f=$('#team-short'); if(f) f.value=el.getAttribute('data-v'); drawShortChips(); },
+  livereact:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')), e=el.getAttribute('data-e'); if(!m||m.status!=='live') return;
+    m.stick=m.stick||{}; m.stick['live:react']=m.stick['live:react']||{}; if(toggleIn(m.stick['live:react'],e,S.me)){ U.pop='live'+e; SFX.play('tap'); }
+    CLOUD.saveMatch(L,m,{stick:m.stick}); render(true); },
+  startnow:function(){ var L=league(), a=val('#sch-a'), b=val('#sch-b'); if(!isAdmin()) return; if(!a||!b||a===b){ showErr('#sch-err'); return; }
+    var ov=Math.min(50,Math.max(1,parseInt(val('#sch-overs'),10)||L.overs)), bat=val('#sch-bat'); if(bat!==a&&bat!==b) bat=a;
+    var bowl=bat===a?b:a;
+    var m={id:newId('m'),a:a,b:b,overs:ov,at:Date.now(),venue:val('#sch-venue').slice(0,30),status:'live',toss:{win:bat,choice:'bat'},inn:[{bat:bat,bowl:bowl,ev:[]}],potm:null,lock:null,
+      audit:[{at:Date.now(),by:S.me,what:'Match started. '+teamOf(L,bat).name+' bat first.'}],picks:{},fan:{},stick:{},ytUrl:val('#sch-yt').slice(0,200),ytId:ytIdOf(val('#sch-yt'))};
+    L.matches.push(m); CLOUD.saveMatch(L,m); U.sheet={t:'startshare',m:m.id}; U.match=m.id; U.scoring=true; nav(); toast('Match started. Pick the openers and first bowler.'); },
+
+  squadclean:function(){ var f=$('#team-players'); if(!f) return; var n=cleanSquadList(f.value); f.value=n.join('\n'); toast(n.length?plural(n.length,'player')+' found':'Paste the list first'); },
+  sharesquad:function(el){ var L=league(), t=teamOf(L,el.getAttribute('data-t')); if(t) openWhatsApp(squadText(L,t)); },
+  washare:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')); if(!m) return; var k=el.getAttribute('data-k'); openWhatsApp(k==='start'?startText(L,m):k==='live'?liveText(L,m):matchShareText(L,m)); if(U.sheet&&(U.sheet.t==='lockedshare'||U.sheet.t==='startshare')){ U.sheet=null; render(true); } },
+  watable:function(){ var L=league(); if(L) openWhatsApp(tableText(L)); },
+  wapost:function(el){ var L=league(), p=postById(el.getAttribute('data-id')); if(!p) return; U.sheet=null; render(true); openWhatsApp(postText(L,p)); },
+  wagroup:function(){ var L=league(); if(L) openWhatsAppGroup(L.waGroup); },
+  wagroupedit:function(){ if(isAdmin()) openSheet({t:'wagroup'}); },
+  wagroupsave:function(){ var L=league(); if(!L||!isAdmin()) return; var g=normGroup(val('#wa-group')); if(!g){ showErr('#wa-err'); return; } L.waGroup=g; CLOUD.saveLeague(L,{waGroup:g}); U.sheet=null; render(true); toast('WhatsApp group link saved'); },
+  wagroupclear:function(){ var L=league(); if(!L||!isAdmin()) return; L.waGroup=''; CLOUD.saveLeague(L,{waGroup:''}); U.sheet=null; render(true); toast('Group link removed'); },
+  ytedit:function(el){ if(isAdmin()) openSheet({t:'ytedit',m:el.getAttribute('data-m')}); },
+  ytsave:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')); if(!m||!isAdmin()) return; var u=val('#yt-url'), id=ytIdOf(u); if(!id){ showErr('#yt-err'); return; }
+    m.ytUrl=u.slice(0,200); m.ytId=id; CLOUD.saveMatch(L,m,{ytUrl:m.ytUrl,ytId:id}); U.sheet=null; render(true); toast('Live stream saved'); },
+  ytclear:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')); if(!m||!isAdmin()) return; m.ytUrl=''; m.ytId=''; CLOUD.saveMatch(L,m,{ytUrl:'',ytId:''}); U.sheet=null; render(true); toast('Live stream removed'); },
+  ytopen:function(el){ var m=findMatch(el.getAttribute('data-m')); if(m&&m.ytId) openExternal(ytWatch(m.ytId)); },
+  ytfold:function(el){ U.ytHide=U.ytHide||{}; var id=el.getAttribute('data-m'); U.ytHide[id]=!U.ytHide[id]; render(true); },
+  gallery:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')), e=el.getAttribute('data-e'); if(!L||!m||GALLE.indexOf(e)<0) return;
+    U.pop='gal'+e; burst(e); SFX.play('tap'); CLOUD.addGallery(L.id,m.id,{by:S.me,e:e,at:Date.now()}); render(true); },
   copycode:function(el){ var c=el.getAttribute('data-v')||''; if(!c) return;
     if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(c).catch(function(){});
     toast('Invite code '+c+' copied'); },
@@ -1875,19 +2253,19 @@ var ACT={
   league:function(el){ var id=el.getAttribute('data-v'); S.leagueId=id; CLOUD.watchActiveLeague(id); U.sheet=null; U.tab='matches'; U.match=null; U.scoring=false; U.adCompose=false; U.adf='all'; U.tray=false; nav(); },
   join:function(el){ var c=val('#join-code'); if(!c){ showErr('#join-err'); return; }
     if(el) el.disabled=true;
-    CLOUD.joinLeagueByCode(c).then(function(res){
+    CLOUD.joinLeagueByCode(extractCode(c)).then(function(res){
       S.leagueId=res.leagueId; U.sheet=null; U.tab='matches'; U.match=null; U.adf='all'; nav(); toast('Joined '+res.leagueName);
     },function(){ if(el) el.disabled=false; showErr('#join-err'); }); },
   leaguenew:function(el){ var name=val('#lg-name'); if(!name){ showErr('#lg-err'); return; }
     var ov=Math.min(50,Math.max(1,parseInt(val('#lg-overs'),10)||8)), sz=Math.min(11,Math.max(2,parseInt(val('#lg-size'),10)||8)), code='SP';
     while(code.length<6) code+='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'.charAt(Math.floor(Math.random()*32));
     var roles={}, memberNames={}, people={}; roles[S.me]='admin'; memberNames[S.me]=nameOf(S.me); people[S.me]={name:nameOf(S.me)};
-    var L={id:newId('l'),name:name.slice(0,40),place:val('#lg-place').slice(0,30)||'Home ground',overs:ov,size:sz,ball:val('#lg-ball')||'Tennis ball',code:code,sample:false,roast:'spicy',noRoast:[],muted:[],roles:roles,members:[S.me],memberNames:memberNames,people:people,appeals:{},teams:[],matches:[],posts:[],ads:[],stickers:defaultPack(),rules:[],owner:S.me};
+    var L={id:newId('l'),name:name.slice(0,40),place:val('#lg-place').slice(0,30)||'Home ground',overs:ov,size:sz,ball:val('#lg-ball')||'Tennis ball',waGroup:normGroup(val('#lg-wa')),code:code,sample:false,roast:'spicy',noRoast:[],muted:[],roles:roles,members:[S.me],memberNames:memberNames,people:people,appeals:{},teams:[],matches:[],posts:[],ads:[],stickers:defaultPack(),rules:[],owner:S.me};
     if(el) el.disabled=true;
     CLOUD.createLeague(L).then(function(){
       S.leagueId=L.id; U.sheet=null; U.tab='league'; U.match=null; U.adf='all'; nav(); toast('League started! Share code '+code);
     },function(err){ if(el) el.disabled=false; toast('Could not create league: '+(err&&err.message||'')); }); },
-  pick:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')), v=el.getAttribute('data-v'); if(!m||m.status!=='upcoming') return; if(m.picks[S.me]===v) delete m.picks[S.me]; else m.picks[S.me]=v; CLOUD.saveMatch(L,m,{picks:m.picks}); render(true); },
+  pick:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')), v=el.getAttribute('data-v'); if(!m||(m.status!=='upcoming'&&m.status!=='live')) return; if(m.picks[S.me]===v) delete m.picks[S.me]; else m.picks[S.me]=v; CLOUD.saveMatch(L,m,{picks:m.picks}); render(true); },
   react:function(el){ var L=league(), p=postById(el.getAttribute('data-id')); if(!p) return; toggleIn(p.re,el.getAttribute('data-e'),S.me); CLOUD.savePost(L,p,{re:p.re}); render(true); },
   rxpick:function(el){ openSheet({t:'rxpick',id:el.getAttribute('data-id')}); },
   rxgo:function(el){ var L=league(), p=postById(el.getAttribute('data-id')), e=el.getAttribute('data-e'); if(p&&RX.indexOf(e)>=0&&(p.re[e]||[]).indexOf(S.me)<0){ toggleIn(p.re,e,S.me); CLOUD.savePost(L,p,{re:p.re}); } U.sheet=null; render(true); },
@@ -1943,10 +2321,10 @@ var ACT={
   schedule:function(){ if(isAdmin()) openSheet({t:'schedule'}); },
   schedulego:function(){ var L=league(), a=val('#sch-a'), b=val('#sch-b'); if(!isAdmin()) return; if(!a||!b||a===b){ showErr('#sch-err'); return; }
     var t=new Date(val('#sch-at')).getTime(); if(isNaN(t)) t=Date.now()+86400000;
-    var m={id:newId('m'),a:a,b:b,overs:L.overs,at:t,venue:val('#sch-venue').slice(0,30),status:'upcoming',toss:null,inn:[],potm:null,lock:null,audit:[],picks:{},fan:{},stick:{}};
+    var m={id:newId('m'),a:a,b:b,overs:Math.min(50,Math.max(1,parseInt(val('#sch-overs'),10)||L.overs)),at:t,venue:val('#sch-venue').slice(0,30),status:'upcoming',toss:null,inn:[],potm:null,lock:null,audit:[],picks:{},fan:{},stick:{},ytUrl:val('#sch-yt').slice(0,200),ytId:ytIdOf(val('#sch-yt'))};
     L.matches.push(m); CLOUD.saveMatch(L,m); U.sheet=null; U.tab='matches'; U.match=null; nav(); toast('Match scheduled'); },
   teamnew:function(){ if(isAdmin()) openSheet({t:'team'}); },
-  teamgo:function(){ var L=league(), name=val('#team-name'), seen={}, names=val('#team-players').split(/[\n,]+/).map(function(s){ return s.trim().slice(0,24); }).filter(function(s){ if(!s||seen[s.toLowerCase()]) return false; seen[s.toLowerCase()]=1; return true; }).slice(0,11);
+  teamgo:function(){ var L=league(), name=val('#team-name'), seen={}, names=cleanSquadList(val('#team-players')).slice(0,11);
     if(!isAdmin()) return; if(!name||names.length<2){ showErr('#team-err'); return; }
     var short=(val('#team-short')||name.split(/\s+/).map(function(w){ return w.charAt(0); }).join('')).toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,3)||'T'+(L.teams.length+1);
     L.people=L.people||{};
@@ -1956,12 +2334,12 @@ var ACT={
   toss:function(el){ if(isAdmin()) openSheet({t:'toss',m:el.getAttribute('data-m')}); },
   tossgo:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')); if(!m||!isAdmin()||m.status!=='upcoming') return;
     var w=val('#toss-w'), c=val('#toss-c'), other=w===m.a?m.b:m.a, bat=c==='bat'?w:other;
-    m.toss={win:w,choice:c}; m.inn=[{bat:bat,bowl:bat===m.a?m.b:m.a,ev:[]}]; m.status='live'; m.at=Math.min(m.at,Date.now());
+    if($('#toss-yt')){ var yu=val('#toss-yt'); if(yu){ var yid=ytIdOf(yu); if(yid){ m.ytUrl=yu.slice(0,200); m.ytId=yid; } } else if(m.ytId){ m.ytUrl=''; m.ytId=''; } } m.toss={win:w,choice:c}; m.inn=[{bat:bat,bowl:bat===m.a?m.b:m.a,ev:[]}]; m.status='live'; m.at=Math.min(m.at,Date.now());
     m.audit.push({at:Date.now(),by:S.me,what:'Match started. '+teamOf(L,w).name+' won the toss and chose to '+c+'.'});
-    CLOUD.saveMatch(L,m); U.sheet=null; U.match=m.id; U.scoring=true; nav(); },
+    CLOUD.saveMatch(L,m); U.sheet={t:'startshare',m:m.id}; U.match=m.id; U.scoring=true; nav(); },
   openinn:function(el){ var L=league(), m=liveForAdmin(el); if(!m) return; var s=val('#op-s'), ns=val('#op-ns'), bw=val('#op-bw'); if(!s||s===ns){ showErr('#op-err'); return; } curInn(m).ev.push({k:'open',s:s,ns:ns,bw:bw}); CLOUD.saveMatch(L,m); render(true); },
-  pickbat:function(el){ var L=league(), m=liveForAdmin(el); if(!m) return; curInn(m).ev.push({k:'bt',p:el.getAttribute('data-p')}); CLOUD.saveMatch(L,m); render(true); },
-  pickbowl:function(el){ var L=league(), m=liveForAdmin(el); if(!m) return; curInn(m).ev.push({k:'bw',p:el.getAttribute('data-p')}); CLOUD.saveMatch(L,m); render(true); },
+  pickbat:function(el){ var L=league(), m=liveForAdmin(el); if(!m) return; curInn(m).ev.push({k:'bt',p:el.getAttribute('data-p')}); CLOUD.saveMatch(L,m); if(U.sheet&&U.sheet.t==='nextbat') U.sheet=null; render(true); toast(nameOf(el.getAttribute('data-p'))+' is in'); },
+  pickbowl:function(el){ var L=league(), m=liveForAdmin(el); if(!m) return; curInn(m).ev.push({k:'bw',p:el.getAttribute('data-p')}); CLOUD.saveMatch(L,m); if(U.sheet&&U.sheet.t==='nextbowl') U.sheet=null; render(true); },
   run:function(el){ var m=liveForAdmin(el); if(m) pushBall(m,{k:'b',r:+el.getAttribute('data-r')}); },
   extra:function(el){ var m=liveForAdmin(el); if(m) openSheet({t:'extra',m:m.id,x:el.getAttribute('data-x')}); },
   extrago:function(el){ var m=liveForAdmin(el); if(!m) return; U.sheet=null; pushBall(m,{k:'b',x:el.getAttribute('data-x'),r:+el.getAttribute('data-r')}); },
@@ -1974,7 +2352,7 @@ var ACT={
   undo:function(el){ var L=league(), m=liveForAdmin(el); if(!m) return; var i=m.inn.length-1, ev=m.inn[i].ev;
     if(!ev.length&&i===1){ m.inn.pop(); CLOUD.saveMatch(L,m); render(true); toast('Back to the first innings'); return; }
     if(!ev.length){ toast('Nothing to undo'); return; }
-    while(ev.length&&ev[ev.length-1].k!=='b'&&ev[ev.length-1].k!=='open') ev.pop(); if(ev.length) ev.pop(); CLOUD.saveMatch(L,m); render(true); toast('Last ball removed'); },
+    while(ev.length&&ev[ev.length-1].k!=='b'&&ev[ev.length-1].k!=='open') ev.pop(); if(ev.length) ev.pop(); CLOUD.saveMatch(L,m); if(U.sheet&&(U.sheet.t==='nextbat'||U.sheet.t==='nextbowl')) U.sheet=null; render(true); toast('Last ball removed'); },
   swap:function(el){ var L=league(), m=liveForAdmin(el); if(!m) return; curInn(m).ev.push({k:'swap'}); CLOUD.saveMatch(L,m); render(true); },
   chase:function(el){ var L=league(), m=liveForAdmin(el); if(!m) return; if(m.inn.length===1) m.inn.push({bat:m.inn[0].bowl,bowl:m.inn[0].bat,ev:[]}); CLOUD.saveMatch(L,m); render(true); },
   lock:function(el){ var L=league(), m=liveForAdmin(el); if(!m) return; var st=innings(L,m), res=resultOf(L,m,st); if(!res) return;
@@ -1982,7 +2360,7 @@ var ACT={
     m.potm=val('#potm')||null; m.status='final'; m.lock={by:S.me,at:Date.now()}; m.audit.push({at:Date.now(),by:S.me,what:again?'Result locked again':'Result locked'});
     var sysP={id:newId('p'),by:S.me,at:Date.now(),m:m.id,text:'Result locked: '+res.text+'. Let the banter begin.',re:{},reports:[],gone:false,poll:null,sys:true};
     L.posts.push(sysP); CLOUD.saveMatch(L,m); CLOUD.savePost(L,sysP);
-    U.scoring=false; U.mtab='card'; U.inn=0; render(); toast('Result locked'); },
+    U.scoring=false; U.mtab='card'; U.inn=0; render(); U.sheet={t:'lockedshare',m:m.id}; render(true); toast('Result locked'); },
   reopen:function(el){ if(isAdmin()) openSheet({t:'reopen',m:el.getAttribute('data-m')}); },
   reopengo:function(el){ var L=league(), m=findMatch(el.getAttribute('data-m')), why=val('#reopen-why'); if(!m||!isAdmin()||m.status!=='final') return; if(!why){ showErr('#reopen-err'); return; }
     m.status='live'; m.audit.push({at:Date.now(),by:S.me,what:'Reopened: '+why.slice(0,80)}); CLOUD.saveMatch(L,m); U.sheet=null; U.match=m.id; U.scoring=true; nav(); toast('Result reopened. Fix it, then lock it again.'); },
@@ -2034,6 +2412,7 @@ document.addEventListener('click',function(e){
 });
 document.addEventListener('input',function(e){
   var t=e.target;
+  if(t.id==='team-name'||t.id==='team-short'){ drawShortChips(); return; }
   if(t.id==='chirp-in'){ U.draft=t.value; var n=$('#chirp-n'); if(n) n.textContent=t.value.length+'/200'; var er=$('#chirp-err'); if(er) er.hidden=true; return; }
   if(t.id==='stk-cap'){ U.stkCap=t.value; return; }
   var k=t.getAttribute&&t.getAttribute('data-i'); if(k){ U.ad[k]=t.value; var p=$('#ad-prev'); if(p) p.innerHTML=board(prevAd(),{preview:true}); }
@@ -2049,6 +2428,7 @@ document.addEventListener('change',function(e){
   var t=e.target, c=t.getAttribute&&t.getAttribute('data-c'), L=league(); if(!c) return;
   if(c==='stickers'){ U.stickers=t.checked; render(true); }
   else if(c==='role'&&isAdmin()){ var pid=t.getAttribute('data-p'); if(t.value==='member') delete L.roles[pid]; else L.roles[pid]=t.value; save(); toast(nameOf(pid)+' is now '+(t.value==='admin'?'an admin':'a '+t.value)); }
+  else if(c==='sound'){ setSound(t.checked); if(t.checked) SFX.play('tap'); render(true); }
   else if(c==='noroast'){ var i=L.noRoast.indexOf(S.me); if(t.checked&&i<0) L.noRoast.push(S.me); if(!t.checked&&i>=0) L.noRoast.splice(i,1); CLOUD.saveLeague(L,{noRoast:L.noRoast}); }
   else if(c==='adtone'){ U.ad.tone=t.value; var p=$('#ad-prev'); if(p) p.innerHTML=board(prevAd(),{preview:true}); }
   else if(c==='adlogo'){ var file=t.files&&t.files[0]; if(!file||!/^image\//.test(file.type)) return;

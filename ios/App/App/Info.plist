@@ -33,6 +33,11 @@
 	</array>
 	<key>GIDClientID</key>
 	<string>927992177076-cgcmlq62rh4qln2bj0o31lk2cnim3jll.apps.googleusercontent.com</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>whatsapp</string>
+		<string>youtube</string>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
